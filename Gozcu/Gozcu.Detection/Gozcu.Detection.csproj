@@ -6,4 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Gozcu.Data\Gozcu.Data.csproj" />
+  </ItemGroup>
+
 </Project>
