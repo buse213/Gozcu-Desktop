@@ -7,4 +7,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Gozcu.Data\Gozcu.Data.csproj" />
+    <ProjectReference Include="..\Gozcu.Scanner\Gozcu.Scanner.csproj" />
+  </ItemGroup>
+
 </Project>
