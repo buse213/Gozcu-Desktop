@@ -1,0 +1,47 @@
+﻿<Window x:Class="Gozcu.App.WelcomeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gözcü'ye Hoş Geldiniz" Width="680" SizeToContent="Height"
+        WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize"
+        Background="#F1F5F9" FontFamily="Segoe UI, Tahoma, sans-serif">
+    <Grid>
+        <Border Background="White" CornerRadius="15" Margin="30">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="20" ShadowDepth="5" Opacity="0.08" Color="Black"/>
+            </Border.Effect>
+            <StackPanel Margin="35,30,35,35">
+
+                <TextBlock Text="🛡️" FontSize="48" HorizontalAlignment="Center" Margin="0,0,0,10"/>
+                <TextBlock Text="Gözcü'ye Hoş Geldiniz" FontSize="30" FontWeight="Bold"
+                           Foreground="#1E293B" HorizontalAlignment="Center" Margin="0,0,0,5"/>
+                <TextBlock Text="Bilgisayarınızda sizi gizlice izleyen bir yazılım var mı, kontrol eder."
+                           FontSize="14" Foreground="#64748B" TextWrapping="Wrap"
+                           HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,22"/>
+
+                <!-- Neleri tarar? -->
+                <TextBlock Text="Gözcü şunlara bakar:" FontSize="15" FontWeight="SemiBold"
+                           Foreground="#1E293B" Margin="0,0,0,8"/>
+                <StackPanel Margin="4,0,0,22">
+                    <TextBlock Text="✓  Tuş vuruşlarınızı kaydeden yazılımlar (keylogger)" FontSize="14" Foreground="#334155" Margin="0,0,0,6"/>
+                    <TextBlock Text="✓  Arka planda gizlice mikrofon veya kamera kullanan yazılımlar" FontSize="14" Foreground="#334155" Margin="0,0,0,6"/>
+                    <TextBlock Text="✓  Ekranınızı kaydeden arka plan yazılımları" FontSize="14" Foreground="#334155" Margin="0,0,0,6"/>
+                    <TextBlock Text="✓  Bilgisayar açılınca kendiliğinden başlayan şüpheli yazılımlar" FontSize="14" Foreground="#334155"/>
+                </StackPanel>
+
+                <!-- Gizlilik vurgusu (US-019) -->
+                <Border Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1"
+                        CornerRadius="10" Padding="15" Margin="0,0,0,28">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="🔒" FontSize="20" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Gizliliğiniz güvende. Tarama sırasında toplanan veriler yalnızca bu cihazda kalır ve sizin onayınız olmadan cihaz dışına çıkmaz."
+                                   FontSize="13" Foreground="#166534" TextWrapping="Wrap"
+                                   VerticalAlignment="Center" Width="460"/>
+                    </StackPanel>
+                </Border>
+
+                <Button Content="Anladım, Başla" Style="{StaticResource ModernButtonStyle}"
+                        Width="240" Height="52" IsDefault="True" Click="Basla_Click"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>
