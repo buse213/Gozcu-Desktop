@@ -9,7 +9,6 @@ public class ProcessScannerTests
     public async Task ProcessListIncludesCurrentProcess()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-
         var processes = await new ProcessScanner().GetProcessInfosAsync(timeout.Token);
 
         Assert.Contains(processes, process => process.Pid == Environment.ProcessId);
@@ -22,6 +21,40 @@ public class ProcessScannerTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => new ProcessScanner().GetProcessInfosAsync(token));
+    }
+
+    [Fact]
+    public async Task CurrentProcessHasPath()
+    {
+        var processes = await new ProcessScanner().GetProcessInfosAsync();
+        var self = processes.Single(p => p.Pid == Environment.ProcessId);
+
+        Assert.False(string.IsNullOrWhiteSpace(self.Path));
+    }
+
+    [Fact]
+    public async Task ScanReportsResultsBeforeCancellation()
+    {
+        using var cts = new CancellationTokenSource();
+        var collected = new List<ProcessScanResult>();
+        var progress = new SyncProgress<ProcessScanResult>(result =>
+        {
+            collected.Add(result);
+            if (collected.Count == 5) cts.Cancel();
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => new ProcessScanner().ScanAsync(progress, cts.Token));
+
+        Assert.True(collected.Count >= 5);
+    }
+
+    [Fact]
+    public void KernelProcessesAreDetected()
+    {
+        Assert.True(new ProcessInfo(0, "Idle", null).IsKernelProcess());
+        Assert.False(new ProcessInfo(1234, "notepad", null).IsKernelProcess());
+        Assert.False(new ProcessInfo(0, "Idle", @"C:\x.exe").IsKernelProcess());
     }
 }
 
@@ -68,4 +101,9 @@ public class AuthenticodeVerifierTests
 
         Assert.Equal(SignatureStatus.Unknown, verifier.Verify(path).Status);
     }
+}
+
+internal sealed class SyncProgress<T>(Action<T> handler) : IProgress<T>
+{
+    public void Report(T value) => handler(value);
 }
