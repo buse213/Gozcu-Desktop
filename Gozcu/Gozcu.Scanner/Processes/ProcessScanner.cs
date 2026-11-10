@@ -21,15 +21,19 @@ namespace Gozcu.Scanner
         private List<ProcessInfo> GetProcessInfos(CancellationToken cancellationToken)
         {
             List<ProcessInfo> processes = new List<ProcessInfo>();
+
             cancellationToken.ThrowIfCancellationRequested();
             Process[] runningProcesses = GetRunningProcesses();
+
             try
             {
                 foreach (Process process in runningProcesses)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+
                     int pid = process.Id;
                     string name;
+
                     try
                     {
                         name = process.ProcessName;
@@ -39,15 +43,21 @@ namespace Gozcu.Scanner
                         // The process can exit before its name is read.
                         continue;
                     }
-                    string? path = null;
-                    try
+
+                    // Önce düşük yetkili yöntem, olmazsa MainModule
+                    string? path = NativeProcess.TryGetPath(pid);
+                    if (path is null)
                     {
-                        path = process.MainModule?.FileName;
+                        try
+                        {
+                            path = process.MainModule?.FileName;
+                        }
+                        catch (Exception)
+                        {
+                            path = null;
+                        }
                     }
-                    catch (Exception)
-                    {
-                        path = null;
-                    }
+
                     processes.Add(new ProcessInfo(pid, name, path));
                 }
             }
@@ -62,13 +72,18 @@ namespace Gozcu.Scanner
         }
 
         public Task<List<ProcessScanResult>> ScanAsync(CancellationToken cancellationToken = default)
+            => ScanAsync(null, cancellationToken);
+
+        public Task<List<ProcessScanResult>> ScanAsync(
+            IProgress<ProcessScanResult>? progress, CancellationToken cancellationToken = default)
         {
-            return Task.Run(() => Scan(cancellationToken), cancellationToken);
+            return Task.Run(() => Scan(progress, cancellationToken), cancellationToken);
         }
 
-        public List<ProcessScanResult> Scan() => Scan(CancellationToken.None);
+        public List<ProcessScanResult> Scan() => Scan(null, CancellationToken.None);
 
-        private List<ProcessScanResult> Scan(CancellationToken cancellationToken)
+        private List<ProcessScanResult> Scan(
+            IProgress<ProcessScanResult>? progress, CancellationToken cancellationToken)
         {
             var verifier = new AuthenticodeVerifier();
             var signatures = new Dictionary<string, SignatureResult>(StringComparer.OrdinalIgnoreCase);
@@ -77,19 +92,25 @@ namespace Gozcu.Scanner
             foreach (ProcessInfo process in GetProcessInfos(cancellationToken))
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
+                SignatureResult signature;
                 if (process.Path is not string path)
                 {
-                    results.Add(new ProcessScanResult(process, verifier.Verify(null)));
-                    continue;
+                    signature = verifier.Verify(null);
                 }
-
-                if (!signatures.TryGetValue(path, out SignatureResult? signature))
+                else
                 {
-                    signature = verifier.Verify(path);
-                    signatures.Add(path, signature);
+                    if (!signatures.TryGetValue(path, out SignatureResult? cached))
+                    {
+                        cached = verifier.Verify(path);
+                        signatures.Add(path, cached);
+                    }
+                    signature = cached;
                 }
 
-                results.Add(new ProcessScanResult(process, signature));
+                var result = new ProcessScanResult(process, signature);
+                results.Add(result);
+                progress?.Report(result);   // iptal edilse bile o ana kadarkiler çağırana ulaştı
             }
 
             cancellationToken.ThrowIfCancellationRequested();
