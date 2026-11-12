@@ -6,7 +6,12 @@ using System.Threading.Tasks;
 
 namespace Gozcu.Detection
 {
-    internal class AiAnalysisManager
+    public class AiAnalysisManager
     {
+        public string PerformAnalysis(string inputData)
+        {
+            // AI analiz mantığı buraya gelecek
+            return "Analiz tamamlandı: " + inputData;
+        }
     }
 }
