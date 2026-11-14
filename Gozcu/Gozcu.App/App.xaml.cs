@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Linq;
+using System.Threading;
 using System.Windows;
 using Gozcu.Data;
 
@@ -7,40 +8,69 @@ namespace Gozcu.App
 {
     public partial class App : Application
     {
+        private const string MutexName = @"Local\Gozcu.App.SingleInstance";
+        private const string ShowEventName = @"Local\Gozcu.App.ShowWindow";
+        private const string MonitoringSettingKey = "BackgroundMonitoring";   // GOZ-10 bu anahtarı arayüzden yazacak
+        private const string TrayNoticeSettingKey = "TrayNoticeShown";
+
+        private Mutex? instanceMutex;
+        private bool ownsMutex;
+        private EventWaitHandle? showEvent;
+        private TrayService? tray;
+        private volatile bool exiting;
+
+        // Arka plan izleme açıkken X programı kapatmaz, tepsiye indirir
+        public bool MonitoringEnabled { get; private set; }
+
+        public bool IsExiting => exiting;
+
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
-
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-            
-            if (e.Args.Any(a => a.Equals("-background", StringComparison.OrdinalIgnoreCase)))
+            // Windows kapanırken veya oturum kapanırken program engel olmasın
+            SessionEnding += (_, _) => exiting = true;
+
+            // Zamanlanmış tarama (US-017): pencere açma, veritabanına dokunma, log yaz, kapan
+            if (HasArgument(e.Args, "-background"))
             {
                 AppLog.Write("-background modu: pencere açılmadan kapatıldı.");
                 Shutdown();
                 return;
             }
 
-          
+            bool trayArgument = HasArgument(e.Args, "-tray", "--tray");
+
+            // Tek örnek: ikinci başlatma yeni pencere açmaz, çalışanı öne getirir
+            instanceMutex = new Mutex(true, MutexName, out bool createdNew);
+            ownsMutex = createdNew;
+            if (!createdNew)
+            {
+                if (!trayArgument)
+                    SignalRunningInstance();
+                Shutdown();
+                return;
+            }
+            StartShowWindowListener();
+
+            // İlk açılış bilgisi veritabanında (AppSetting tablosu)
             bool firstRunDone = false;
             try
             {
-                DatabaseInitializer.Initialize();   
+                DatabaseInitializer.Initialize();
                 firstRunDone = SettingsStore.Get("FirstRunCompleted") == "true";
             }
             catch (Exception ex)
             {
-                
                 AppLog.Write("Veritabanı açılamadı: " + ex.Message);
             }
 
-            // İlk açılışta karşılama ekranı
             if (!firstRunDone)
             {
                 var welcome = new WelcomeWindow();
                 if (welcome.ShowDialog() != true)
                 {
-                    
                     Shutdown();
                     return;
                 }
@@ -51,8 +81,143 @@ namespace Gozcu.App
 
             var main = new MainWindow();
             MainWindow = main;
-            ShutdownMode = ShutdownMode.OnMainWindowClose;
-            main.Show();
+
+            // Ayar "true" ise veya -tray ile başlatıldıysa izleme açık sayılır
+            SetMonitoringEnabled(trayArgument || ReadMonitoringSetting());
+
+            // -tray ile başladıysak pencere açmadan tepside bekle
+            if (!(firstRunDone && trayArgument))
+                ShowMainWindow();
+        }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            exiting = true;
+            showEvent?.Set();   // dinleyici iş parçacığını serbest bırak
+            tray?.Dispose();
+
+            if (ownsMutex)
+                instanceMutex?.ReleaseMutex();
+            instanceMutex?.Dispose();
+
+            base.OnExit(e);
+        }
+
+        // GOZ-10 ayarı arayüzden açıp kapatınca bu metodu çağıracak
+        public void SetMonitoringEnabled(bool enabled)
+        {
+            MonitoringEnabled = enabled;
+
+            if (enabled)
+            {
+                if (tray == null)
+                {
+                    tray = new TrayService();
+                    tray.OpenRequested += ShowMainWindow;
+                    tray.ExitRequested += ExitApplication;
+                }
+                tray.Show();
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            }
+            else
+            {
+                tray?.Dispose();
+                tray = null;
+                ShutdownMode = ShutdownMode.OnMainWindowClose;
+            }
+        }
+
+        public void ShowMainWindow()
+        {
+            if (MainWindow == null)
+                return;
+
+            MainWindow.Show();
+            if (MainWindow.WindowState == WindowState.Minimized)
+                MainWindow.WindowState = WindowState.Normal;
+
+            MainWindow.Activate();
+            MainWindow.Topmost = true;    // öne getirmek için kısa bir hile
+            MainWindow.Topmost = false;
+        }
+
+        public void HideMainWindowToTray()
+        {
+            MainWindow?.Hide();
+            ShowTrayNoticeOnce();
+        }
+
+        public void ExitApplication()
+        {
+            exiting = true;
+            Shutdown();
+        }
+
+        private void ShowTrayNoticeOnce()
+        {
+            try
+            {
+                if (SettingsStore.Get(TrayNoticeSettingKey) == "true")
+                    return;
+
+                tray?.ShowBalloon("Gözcü",
+                    "Gözcü arka planda çalışmaya devam ediyor. Tamamen kapatmak için tepsi simgesine sağ tıklayıp Çıkış'ı seçin.");
+                SettingsStore.Set(TrayNoticeSettingKey, "true");
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Tepsi bildirimi ayarı okunamadı: " + ex.Message);
+            }
+        }
+
+        private static bool ReadMonitoringSetting()
+        {
+            try { return SettingsStore.Get(MonitoringSettingKey) == "true"; }
+            catch (Exception ex)
+            {
+                AppLog.Write("İzleme ayarı okunamadı: " + ex.Message);
+                return false;
+            }
+        }
+
+        private static bool HasArgument(string[] args, params string[] names)
+            => args.Any(a => names.Any(n => a.Equals(n, StringComparison.OrdinalIgnoreCase)));
+
+        private static void SignalRunningInstance()
+        {
+            try
+            {
+                using var handle = EventWaitHandle.OpenExisting(ShowEventName);
+                handle.Set();
+            }
+            catch (Exception ex) when (ex is WaitHandleCannotBeOpenedException or UnauthorizedAccessException)
+            {
+                AppLog.Write("Çalışan örneğe sinyal gönderilemedi: " + ex.Message);
+            }
+        }
+
+        // Çalışan örnek, ikinci başlatmadan gelen "pencereni göster" sinyalini bekler
+        private void StartShowWindowListener()
+        {
+            showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
+
+            var listener = new Thread(() =>
+            {
+                while (!exiting)
+                {
+                    showEvent.WaitOne();
+                    if (exiting)
+                        break;
+
+                    try { Dispatcher.Invoke(() => ShowMainWindow()); }
+                    catch (Exception) { break; }   // uygulama kapanırken Dispatcher kapanmış olabilir
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "GozcuShowWindowListener"
+            };
+            listener.Start();
         }
     }
 }

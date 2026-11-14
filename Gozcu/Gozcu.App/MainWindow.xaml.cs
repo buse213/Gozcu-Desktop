@@ -14,6 +14,19 @@ namespace Gozcu.App
             InitializeComponent();
         }
 
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            // Arka plan izleme açıkken X programı kapatmaz, tepsiye indirir
+            if (Application.Current is App app && app.MonitoringEnabled && !app.IsExiting)
+            {
+                e.Cancel = true;
+                app.HideMainWindowToTray();
+                return;
+            }
+
+            base.OnClosing(e);
+        }
+
         protected override void OnClosed(EventArgs e)
         {
             scanCancellation?.Cancel();
