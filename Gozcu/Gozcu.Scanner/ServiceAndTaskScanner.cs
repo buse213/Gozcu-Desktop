@@ -1,130 +1,148 @@
-﻿using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Management;
+﻿using System.Management;
 using Microsoft.Win32.TaskScheduler;
-using Gozcu.Scanner.Models;
 
-namespace Gozcu.Scanner
+namespace Gozcu.Scanner;
+
+/// <summary>
+/// GOZ-11 (US-010): Zamanlanmış görevleri ve otomatik başlayan hizmetleri okur.
+/// Yalnızca okur, görev veya hizmet üzerinde hiçbir değişiklik yapmaz.
+/// Sonuçlar GOZ-06'daki StartupItemInfo modeliyle döner.
+/// </summary>
+public class ServiceAndTaskScanner
 {
-    public class ServiceAndTaskScanner
+    public const string ScheduledTaskTag = "ScheduledTask";
+    public const string ServiceTag = "Service";
+
+    // Okunamayan kaynaklar burada toplanır; rapor "sınırlı tarama" notunu buradan üretebilir.
+    public List<string> Warnings { get; } = new();
+
+    public List<StartupItemInfo> ScanPersistentItems(bool skipMicrosoftWindowsTasks = true)
     {
-        public List<StartupItem> ScanPersistentItems()
-        {
-            var items = new List<StartupItem>();
+        Warnings.Clear();
 
-            // 1. Zamanlanmış Görevler Taraması (TaskScheduler NuGet)
-            try
-            {
-                using (TaskService ts = new TaskService())
-                {
-                    foreach (var task in ts.AllTasks)
-                    {
-                        try
-                        {
-                            if (task.Path.StartsWith(@"\Microsoft\Windows\", StringComparison.OrdinalIgnoreCase))
-                                continue;
-
-                            if (task.Definition.Actions != null)
-                            {
-                                foreach (var action in task.Definition.Actions)
-                                {
-                                    if (action is ExecAction execAction)
-                                    {
-                                        string command = $"{execAction.Path} {execAction.Arguments}".Trim();
-                                        string exePath = ExtractExePath(execAction.Path);
-
-                                        items.Add(new StartupItem
-                                        {
-                                            Name = task.Name,
-                                            Path = task.Path,
-                                            Command = command,
-                                            ExePath = exePath,
-                                            Category = "Zamanlanmış Görev",
-                                            Tag = "kalıcı yerleşim"
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                        catch (Exception)
-                        {
-                            // Tekil görev hatası yutulur
-                        }
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                // TaskScheduler genel hata koruması
-            }
-
-            // 2. Otomatik Başlayan Hizmetler Taraması (WMI - Win32_Service)
-            try
-            {
-                string query = "SELECT * FROM Win32_Service WHERE StartMode = 'Auto'";
-                using (ManagementObjectSearcher searcher = new ManagementObjectSearcher(query))
-                {
-                    foreach (ManagementObject service in searcher.Get())
-                    {
-                        try
-                        {
-                            string pathName = service["PathName"]?.ToString();
-                            if (string.IsNullOrEmpty(pathName)) continue;
-
-                            string exePath = ExtractExePath(pathName);
-                            string windowsFolder = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-
-                            if (!string.IsNullOrEmpty(exePath) &&
-                                !exePath.StartsWith(windowsFolder, StringComparison.OrdinalIgnoreCase))
-                            {
-                                items.Add(new StartupItem
-                                {
-                                    Name = service["Name"]?.ToString() ?? "Bilinmeyen Servis",
-                                    Path = pathName,
-                                    Command = pathName,
-                                    ExePath = exePath,
-                                    Category = "Otomatik Hizmet",
-                                    Tag = "kalıcı yerleşim"
-                                });
-                            }
-                        }
-                        catch (Exception)
-                        {
-                            // Tekil servis hatası yutulur
-                        }
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                // WMI genel hata koruması
-            }
-
-            return items;
-        }
-
-        private string ExtractExePath(string pathInput)
-        {
-            if (string.IsNullOrWhiteSpace(pathInput)) return string.Empty;
-
-            string cleaned = pathInput.Trim();
-            if (cleaned.StartsWith("\""))
-            {
-                int closingIndex = cleaned.IndexOf('"', 1);
-                if (closingIndex > 0)
-                {
-                    return cleaned.Substring(1, closingIndex - 1);
-                }
-            }
-
-            int spaceIndex = cleaned.IndexOf(' ');
-            if (spaceIndex > 0)
-            {
-                return cleaned.Substring(0, spaceIndex);
-            }
-
-            return cleaned;
-        }
+        var items = new List<StartupItemInfo>();
+        items.AddRange(ScanScheduledTasks(skipMicrosoftWindowsTasks));
+        items.AddRange(ScanServices());
+        return items;
     }
+
+    private List<StartupItemInfo> ScanScheduledTasks(bool skipMicrosoftWindowsTasks)
+    {
+        var results = new List<StartupItemInfo>();
+        int unreadable = 0;
+
+        try
+        {
+            using var taskService = new TaskService();
+
+            foreach (var task in taskService.AllTasks)
+            {
+                try
+                {
+                    if (!task.Enabled || ShouldSkipTask(task.Path, skipMicrosoftWindowsTasks))
+                        continue;
+
+                    foreach (var action in task.Definition.Actions)
+                    {
+                        // COM, e-posta gibi eylemler çalıştırılabilir bir dosya değildir
+                        if (action is not ExecAction exec)
+                            continue;
+
+                        results.Add(new StartupItemInfo
+                        {
+                            Name = task.Path,   // örn. \GoogleUpdater\GoogleUpdaterTaskUser...
+                            Command = $"{exec.Path} {exec.Arguments}".Trim(),
+                            ExePath = StartupScanner.ExtractExePath(exec.Path),
+                            LocationType = ScheduledTaskTag
+                        });
+                    }
+                }
+                catch (Exception)
+                {
+                    unreadable++;   // tek bir bozuk görev taramayı durdurmasın
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Warnings.Add("Zamanlanmış görevler okunamadı: " + ex.Message);
+        }
+
+        if (unreadable > 0)
+            Warnings.Add($"{unreadable} zamanlanmış görev okunamadı.");
+
+        return results;
+    }
+
+    private List<StartupItemInfo> ScanServices()
+    {
+        var results = new List<StartupItemInfo>();
+        string windowsFolder = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        int unreadable = 0;
+
+        try
+        {
+            using var searcher = new ManagementObjectSearcher(
+                "SELECT Name, PathName FROM Win32_Service WHERE StartMode = 'Auto'");
+            using ManagementObjectCollection services = searcher.Get();
+
+            foreach (ManagementObject service in services)
+            {
+                using (service)
+                {
+                    try
+                    {
+                        string? pathName = service["PathName"]?.ToString();
+                        if (string.IsNullOrWhiteSpace(pathName))
+                            continue;
+
+                        string exePath = StartupScanner.ExtractExePath(pathName);
+                        if (exePath.Length == 0 || IsUnderDirectory(exePath, windowsFolder))
+                            continue;   // Windows'un kendi hizmetleri
+
+                        results.Add(new StartupItemInfo
+                        {
+                            Name = service["Name"]?.ToString() ?? "Bilinmeyen hizmet",
+                            Command = pathName,
+                            ExePath = exePath,
+                            LocationType = ServiceTag
+                        });
+                    }
+                    catch (Exception)
+                    {
+                        unreadable++;   // tek bir bozuk kayıt taramayı durdurmasın
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Warnings.Add("Hizmetler okunamadı: " + ex.Message);
+        }
+
+        if (unreadable > 0)
+            Warnings.Add($"{unreadable} hizmet okunamadı.");
+
+        return results;
+    }
+
+    /// <summary>
+    /// Yol, verilen klasörün ALTINDA mı? "C:\Windows" için "C:\WindowsApps\x.exe" false döner.
+    /// </summary>
+    public static bool IsUnderDirectory(string? path, string directory)
+    {
+        if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(directory))
+            return false;
+
+        string root = directory.TrimEnd('\\', '/') + "\\";
+        return path.Replace('/', '\\').StartsWith(root, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// \Microsoft\Windows\ altındaki görevler Windows'un kendi görevleridir, istenirse atlanır.
+    /// </summary>
+    public static bool ShouldSkipTask(string? taskPath, bool skipMicrosoftWindowsTasks)
+        => skipMicrosoftWindowsTasks
+           && !string.IsNullOrEmpty(taskPath)
+           && taskPath.StartsWith(@"\Microsoft\Windows\", StringComparison.OrdinalIgnoreCase);
 }
