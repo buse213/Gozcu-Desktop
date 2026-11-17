@@ -1,0 +1,29 @@
+﻿<Window x:Class="Gozcu.App.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Ayarlar" Width="520" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize"
+        Background="#F1F5F9" FontFamily="Segoe UI, Tahoma, sans-serif">
+    <Border Background="White" CornerRadius="15" Margin="24" Padding="26">
+        <StackPanel>
+            <TextBlock Text="Ayarlar" FontSize="24" FontWeight="Bold"
+                       Foreground="#1E293B" Margin="0,0,0,18"/>
+
+            <CheckBox x:Name="MonitoringCheckBox" Click="MonitoringCheckBox_Click"
+                      FontSize="14" Foreground="#1E293B">
+                <TextBlock TextWrapping="Wrap"
+                           Text="Arka plan izleme (kamera ve mikrofon kullanımını izle)"/>
+            </CheckBox>
+
+            <TextBlock FontSize="12" Foreground="#64748B" TextWrapping="Wrap" Margin="24,6,0,0"
+                       Text="Açıkken pencereyi kapatsanız da Gözcü sistem tepsisinde çalışmaya devam eder ve Windows açılışında tepside başlar. Kapattığınızda izleme durur ve açılışta başlamaz."/>
+
+            <TextBlock x:Name="StatusText" FontSize="12" Foreground="#B45309" TextWrapping="Wrap"
+                       Margin="24,10,0,0" Visibility="Collapsed"/>
+
+            <Button Content="Kapat" Style="{StaticResource ModernButtonStyle}"
+                    Width="140" Height="40" Margin="0,22,0,0" HorizontalAlignment="Right"
+                    IsCancel="True" Click="Kapat_Click"/>
+        </StackPanel>
+    </Border>
+</Window>
