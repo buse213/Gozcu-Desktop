@@ -32,6 +32,10 @@ namespace Gozcu.App
             scanCancellation?.Cancel();
             base.OnClosed(e);
         }
+        private void Ayarlar_Click(object sender, RoutedEventArgs e)
+        {
+            new SettingsWindow { Owner = this }.ShowDialog();
+        }
 
         private async void TaramayiBaslat_Click(object sender, RoutedEventArgs e)
         {

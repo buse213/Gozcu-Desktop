@@ -10,7 +10,7 @@ namespace Gozcu.App
     {
         private const string MutexName = @"Local\Gozcu.App.SingleInstance";
         private const string ShowEventName = @"Local\Gozcu.App.ShowWindow";
-        private const string MonitoringSettingKey = "BackgroundMonitoring";   // GOZ-10 bu anahtarı arayüzden yazacak
+        private const string MonitoringSettingKey = "BackgroundMonitoring";   // SettingsWindow (GOZ-10) bu anahtarı yazar
         private const string TrayNoticeSettingKey = "TrayNoticeShown";
 
         private Mutex? instanceMutex;
@@ -23,6 +23,9 @@ namespace Gozcu.App
         public bool MonitoringEnabled { get; private set; }
 
         public bool IsExiting => exiting;
+
+        // GOZ-10: GOZ-09 (toast) bu olaya abone olup izleyiciyi başlatır/durdurur
+        public event Action<bool>? MonitoringChanged;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -85,6 +88,10 @@ namespace Gozcu.App
             // Ayar "true" ise veya -tray ile başlatıldıysa izleme açık sayılır
             SetMonitoringEnabled(trayArgument || ReadMonitoringSetting());
 
+            // GOZ-10: Ayar açıksa Windows açılış kaydını güncel tut (uygulama başka klasöre taşındıysa yol düzelir)
+            if (ReadMonitoringSetting())
+                AutoStart.Enable();
+
             // -tray ile başladıysak pencere açmadan tepside bekle
             if (!(firstRunDone && trayArgument))
                 ShowMainWindow();
@@ -103,7 +110,7 @@ namespace Gozcu.App
             base.OnExit(e);
         }
 
-        // GOZ-10 ayarı arayüzden açıp kapatınca bu metodu çağıracak
+        // SettingsWindow (GOZ-10) ayarı açıp kapatınca bu metodu çağırır
         public void SetMonitoringEnabled(bool enabled)
         {
             MonitoringEnabled = enabled;
@@ -125,6 +132,9 @@ namespace Gozcu.App
                 tray = null;
                 ShutdownMode = ShutdownMode.OnMainWindowClose;
             }
+
+            // GOZ-10: izleme açıldı veya kapandı, abonelere (GOZ-09) haber ver
+            MonitoringChanged?.Invoke(enabled);
         }
 
         public void ShowMainWindow()
