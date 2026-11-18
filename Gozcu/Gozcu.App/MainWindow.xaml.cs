@@ -1,5 +1,6 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Windows;
+using Gozcu.Detection;
 using Gozcu.Scanner;
 using Gozcu.Scanner.Models;
 
@@ -77,19 +78,32 @@ namespace Gozcu.App
         {
             var processes = await new ProcessScanner().ScanAsync(cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var rows = processes.Select(result => new
+            var rows = processes.Select(result =>
             {
-                result.Process.Pid,
-                result.Process.Name,
-                result.Process.Path,
-                Publisher = result.Signature.Publisher,
-                Signature = result.Signature.Status switch
+                RiskResult risk = RiskScorer.Evaluate(result.Process, result.Signature);
+                return new
                 {
-                    SignatureStatus.Valid => "Geçerli",
-                    SignatureStatus.NotSigned => "İmzasız",
-                    SignatureStatus.Invalid => "Geçersiz",
-                    _ => "Doğrulanamadı"
-                }
+                    result.Process.Pid,
+                    result.Process.Name,
+                    result.Process.Path,
+                    Publisher = result.Signature.Publisher,
+                    Signature = result.Signature.Status switch
+                    {
+                        SignatureStatus.Valid => "Geçerli",
+                        SignatureStatus.NotSigned => "İmzasız",
+                        SignatureStatus.Invalid => "Geçersiz",
+                        _ => "Doğrulanamadı"
+                    },
+                    RiskScore = risk.Score,
+                    RiskLevel = risk.Level switch
+                    {
+                        RiskLevel.Low => "Düşük",
+                        RiskLevel.Medium => "Orta",
+                        RiskLevel.High => "Yüksek",
+                        _ => "Kritik"
+                    },
+                    RiskReason = string.Join(" ", risk.Reasons)
+                };
             }).ToList();
 
             return (rows, processes.Count);
