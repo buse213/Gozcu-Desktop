@@ -56,6 +56,11 @@ namespace Gozcu.App
             StatusText.Visibility = Visibility.Visible;
         }
 
+        private void Gizlilik_Click(object sender, RoutedEventArgs e)
+        {
+            new PrivacyWindow { Owner = this }.ShowDialog();
+        }
+
         private void Kapat_Click(object sender, RoutedEventArgs e) => Close();
     }
 }
