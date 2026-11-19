@@ -17,6 +17,7 @@ namespace Gozcu.App
         private bool ownsMutex;
         private EventWaitHandle? showEvent;
         private TrayService? tray;
+        private ToastService? toast;
         private volatile bool exiting;
 
         // Arka plan izleme açıkken X programı kapatmaz, tepsiye indirir
@@ -85,6 +86,8 @@ namespace Gozcu.App
             var main = new MainWindow();
             MainWindow = main;
 
+            toast = new ToastService(this);
+
             // Ayar "true" ise veya -tray ile başlatıldıysa izleme açık sayılır
             SetMonitoringEnabled(trayArgument || ReadMonitoringSetting());
 
@@ -102,6 +105,7 @@ namespace Gozcu.App
             exiting = true;
             showEvent?.Set();   // dinleyici iş parçacığını serbest bırak
             tray?.Dispose();
+            toast?.Dispose();
 
             if (ownsMutex)
                 instanceMutex?.ReleaseMutex();
