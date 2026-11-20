@@ -44,6 +44,15 @@ namespace Gozcu.App
                 return;
             }
 
+            bool resumeScan = ScanElevation.IsRestart(e.Args);
+            if (resumeScan && !ScanElevation.WaitForPreviousInstance(e.Args[1]))
+            {
+                MessageBox.Show("Önceki Gözcü oturumu kapatılamadı. Lütfen Gözcü'yü yeniden açın.",
+                    "Gözcü", MessageBoxButton.OK, MessageBoxImage.Warning);
+                Shutdown();
+                return;
+            }
+
             bool trayArgument = HasArgument(e.Args, "-tray", "--tray");
 
             // Tek örnek: ikinci başlatma yeni pencere açmaz, çalışanı öne getirir
@@ -98,6 +107,9 @@ namespace Gozcu.App
             // -tray ile başladıysak pencere açmadan tepside bekle
             if (!(firstRunDone && trayArgument))
                 ShowMainWindow();
+
+            if (resumeScan)
+                _ = main.StartScanAsync();
         }
 
         protected override void OnExit(ExitEventArgs e)

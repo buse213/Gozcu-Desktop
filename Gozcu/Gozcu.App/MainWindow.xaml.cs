@@ -39,18 +39,40 @@ namespace Gozcu.App
         }
 
         private async void TaramayiBaslat_Click(object sender, RoutedEventArgs e)
+            => await StartScanAsync();
+
+        internal async Task StartScanAsync()
         {
             using var cancellation = new CancellationTokenSource();
             scanCancellation = cancellation;
             ScanButton.IsEnabled = false;
-            ScanStatus.Text = "Çalışan süreçler ve imzaları denetleniyor…";
 
             try
             {
+                bool limited = !ScanElevation.IsAdministrator();
+                if (limited)
+                {
+                    var choice = MessageBox.Show(this,
+                        "Derin tarama, Windows'un koruduğu bazı süreçlerin dosya bilgilerini okuyabilmek için yönetici izni ister. " +
+                        "İzin vermezseniz Gözcü erişebildiği süreçleri taramaya devam eder. Yönetici izni istensin mi?",
+                        "Derin tarama", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No);
+
+                    if (choice == MessageBoxResult.Yes && ScanElevation.TryRestart())
+                    {
+                        ((App)Application.Current).ExitApplication();
+                        return;
+                    }
+                }
+
+                ScanStatus.Text = limited
+                    ? "Sınırlı tarama sürüyor…"
+                    : "Çalışan süreçler ve imzaları denetleniyor…";
                 var (rows, count) = await BuildProcessRowsAsync(cancellation.Token);
                 ProcessResults.ItemsSource = rows;
                 ProcessResults.Visibility = Visibility.Visible;
-                ScanStatus.Text = $"Listelenen süreç sayısı: {count}";
+                ScanStatus.Text = limited
+                    ? $"Sınırlı tarama · Listelenen süreç sayısı: {count}. Bazı sistem süreçlerinin dosya bilgileri okunamayabilir."
+                    : $"Listelenen süreç sayısı: {count}";
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {

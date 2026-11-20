@@ -24,7 +24,7 @@
         Width="140" Height="40" Margin="0,12,0,0" HorizontalAlignment="Center"/>
 
                     <TextBlock x:Name="ScanStatus" Text="Son tarama: henüz yapılmadı" FontSize="12" Foreground="#94A3B8"
-                               HorizontalAlignment="Center" Margin="0,12,0,12"/>
+                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,12"/>
                 </StackPanel>
                 <DataGrid x:Name="ProcessResults" Visibility="Collapsed"
                           AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
