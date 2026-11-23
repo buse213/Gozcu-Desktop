@@ -68,6 +68,31 @@ public class FindingEvaluatorTests
     }
 
     [Fact]
+    public void Validly_signed_app_in_appdata_is_not_penalised_for_its_folder()
+    {
+        var scan = Proc("tool.exe", @"C:\Users\ali\AppData\Roaming\Tool\tool.exe", SignatureStatus.Valid, "Acme Ltd");
+
+        var finding = _evaluator.EvaluateProcess(scan);
+
+        Assert.Equal(RiskLevel.Low, finding.Level);
+        Assert.Equal(0, finding.Score);
+        Assert.Contains("Acme Ltd", finding.Reason);        // yayıncı adı gerekçede görünür
+    }
+
+    [Fact]
+    public void Store_managed_windowsapps_folder_is_not_called_risky()
+    {
+        var scan = StartupItem("Teams",
+            @"C:\Users\ali\AppData\Local\Microsoft\WindowsApps\MSTeams_8wekyb3d8bbwe\ms-teams.exe",
+            SignatureStatus.Unknown);
+
+        var finding = _evaluator.EvaluateStartupItem(scan);
+
+        Assert.Equal(RiskLevel.Low, finding.Level);         // yalnızca açılışta başlama: 1 puan
+    }
+    git checkout develop
+
+    [Fact]
     public void Process_with_unreadable_path_does_not_crash_and_stays_low()
     {
         var scan = Proc("Idle", null, SignatureStatus.Unknown);

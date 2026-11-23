@@ -41,7 +41,7 @@ public sealed class FindingEvaluator
 
         var card = new ScoreCard();
         AddSignaturePoints(card, process.Name, process.Path, scan.Signature);
-        AddRiskyFolderPoints(card, path);
+        AddRiskyFolderPoints(card, path, scan.Signature);
 
         if (LooksLikeSystemImpostor(process.Name, path))
             card.Add(ImpostorPoints,
@@ -60,7 +60,7 @@ public sealed class FindingEvaluator
         var card = new ScoreCard();
         card.Add(StartupPoints, $"Bilgisayar açılınca otomatik başlıyor ({item.LocationType}).");
         AddSignaturePoints(card, item.Name, item.ExePath, scan.Signature);
-        AddRiskyFolderPoints(card, item.ExePath);
+        AddRiskyFolderPoints(card, item.ExePath, scan.Signature);
 
         return Build(item.Name, item.ExePath, FindingCategory.Persistence, card);
     }
@@ -90,7 +90,7 @@ public sealed class FindingEvaluator
         if (isDesktopApp)
         {
             AddSignaturePoints(card, name, record.Ad, scan.Signature);
-            AddRiskyFolderPoints(card, record.Ad);
+            AddRiskyFolderPoints(card, record.Ad, scan.Signature);
         }
 
         return Build(name, path, category, card);
@@ -118,11 +118,15 @@ public sealed class FindingEvaluator
         RiskResult result = RiskScorer.Evaluate(new ProcessInfo(0, name, path), signature);
         if (result.Score > 0)
             card.Add(result.Score, string.Join(" ", result.Reasons));
+        else if (signature.Status == SignatureStatus.Valid)
+            card.Add(0, SignedNote(signature.Publisher));
     }
 
-    private static void AddRiskyFolderPoints(ScoreCard card, string path)
+    private static void AddRiskyFolderPoints(ScoreCard card, string path, SignatureResult signature)
     {
-        if (RiskyFolders.Any(f => path.Contains(f, StringComparison.OrdinalIgnoreCase)))
+        if (signature.Status != SignatureStatus.Valid   // geçerli imzalı program klasörü yüzünden şüpheli sayılmaz
+            && !IsStoreManaged(path)
+            && RiskyFolders.Any(f => path.Contains(f, StringComparison.OrdinalIgnoreCase)))
             card.Add(RiskyFolderPoints, "Normalde program yüklenmeyen bir klasörde çalışıyor.");
     }
 
@@ -137,6 +141,16 @@ public sealed class FindingEvaluator
         path.Contains(@"\Windows\System32\", StringComparison.OrdinalIgnoreCase)
         || path.Contains(@"\Windows\SysWOW64\", StringComparison.OrdinalIgnoreCase)
         || path.EndsWith(@"\Windows\explorer.exe", StringComparison.OrdinalIgnoreCase);
+
+    // Microsoft Store uygulamaları ...\WindowsApps\ altında Windows tarafından yönetilir; bu klasör şüpheli sayılmaz.
+    private static bool IsStoreManaged(string path) =>
+        path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase);
+
+    // Geçerli imzayı puan vermeden gerekçeye yazar: kullanıcı yayıncıyı görür.
+    private static string SignedNote(string? publisher) =>
+        string.IsNullOrWhiteSpace(publisher)
+            ? "Dijital imzası geçerli."
+            : $"Dijital imzası geçerli (yayıncı: {publisher}).";
 
     private static string FileNameOf(string path)
     {
