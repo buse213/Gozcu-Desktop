@@ -4,6 +4,8 @@
 public sealed class ScanReport
 {
     public ScanType ScanType { get; init; }
+    public int ScannedFileCount { get; init; }
+    public int SkippedDirectoryCount { get; init; }
     public DateTimeOffset StartedAt { get; init; }
     public TimeSpan Duration { get; init; }
     public OverallResult Result { get; init; }
