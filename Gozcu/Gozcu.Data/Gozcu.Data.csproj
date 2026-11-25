@@ -14,4 +14,8 @@
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.33" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Gozcu.Detection\Gozcu.Detection.csproj" />
+  </ItemGroup>
+
 </Project>

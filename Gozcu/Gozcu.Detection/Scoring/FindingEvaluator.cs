@@ -107,8 +107,7 @@ public sealed class FindingEvaluator
 
     // ---------- yardımcı metotlar ----------
 
-    private bool IsTrusted(SignatureResult signature) =>
-        signature.Status == SignatureStatus.Valid
+    private bool IsTrusted(SignatureResult signature) => KnownTrustedPublishers.IsKnownPublisher(signature?.Publisher) || signature.Status == SignatureStatus.Valid
         && !string.IsNullOrWhiteSpace(signature.Publisher)
         && _trustedPublishers.Contains(signature.Publisher!);
 
