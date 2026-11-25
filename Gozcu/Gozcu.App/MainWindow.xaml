@@ -60,6 +60,8 @@
                                Foreground="#64748B" Margin="0,6,0,0"/>
                     <TextBlock x:Name="SummaryNoteText" TextWrapping="Wrap" TextAlignment="Center"
                                Foreground="#B45309" Margin="0,6,0,0"/>
+                    <Button Content="Ana ekrana dön" Click="AnaEkranaDon_Click"
+                            Style="{StaticResource ModernButtonStyle}" Width="180" Height="40" Margin="0,12,0,0"/>
                     <DataGrid x:Name="FindingsGrid" AutoGenerateColumns="False" IsReadOnly="True"
                               CanUserAddRows="False" HeadersVisibility="Column" MaxHeight="240" Margin="0,12,0,0">
                         <DataGrid.Columns>
@@ -83,33 +85,8 @@
                             </DataGridTextColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-                    <Button Content="Ana ekrana dön" Click="AnaEkranaDon_Click"
-                            Style="{StaticResource ModernButtonStyle}" Width="180" Height="40" Margin="0,12,0,0"/>
                 </StackPanel>
 
-                <!-- GEÇİCİ süreç tablosu (GOZ-02'den kalma). GOZ-13'ün sonunda kaldırılacak. -->
-                <DataGrid x:Name="ProcessResults" Visibility="Collapsed"
-                          AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
-                          HeadersVisibility="Column">
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="PID" Binding="{Binding Pid}" Width="70"/>
-                        <DataGridTextColumn Header="Süreç" Binding="{Binding Name}" Width="*" MinWidth="110"/>
-                        <DataGridTextColumn Header="Dosya yolu"
-                                            Binding="{Binding Path, TargetNullValue=Erişilemiyor}" Width="2*" MinWidth="160"/>
-                        <DataGridTextColumn Header="İmza" Binding="{Binding Signature}" Width="110"/>
-                        <DataGridTextColumn Header="Yayıncı"
-                                            Binding="{Binding Publisher, TargetNullValue=—}" Width="*" MinWidth="115"/>
-                        <DataGridTextColumn Header="Puan" Binding="{Binding RiskScore}" Width="60"/>
-                        <DataGridTextColumn Header="Risk" Binding="{Binding RiskLevel}" Width="75"/>
-                        <DataGridTextColumn Header="Gerekçe" Binding="{Binding RiskReason}" Width="2*" MinWidth="180">
-                            <DataGridTextColumn.ElementStyle>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="TextWrapping" Value="Wrap"/>
-                                </Style>
-                            </DataGridTextColumn.ElementStyle>
-                        </DataGridTextColumn>
-                    </DataGrid.Columns>
-                </DataGrid>
             </DockPanel>
         </Border>
     </Grid>

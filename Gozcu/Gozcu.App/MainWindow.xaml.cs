@@ -14,6 +14,8 @@ namespace Gozcu.App
         private CancellationTokenSource? scanCancellation;
         private DispatcherTimer? elapsedTimer;
         private DateTime scanStartedAt;
+        private DateTime? pausedAt;                 // duraklatıldıysa duraklatma anı
+        private TimeSpan pausedTotal;               // şimdiye kadar duraklatılarak geçen toplam süre
         private PauseTokenSource? pauseSource;
         private static readonly string[] TrustedPublishers =
             { "Microsoft Corporation", "Google LLC", "Mozilla Corporation" };
@@ -183,11 +185,15 @@ namespace Gozcu.App
             if (pauseSource.IsPaused)
             {
                 pauseSource.Resume();
+                if (pausedAt is { } since)
+                    pausedTotal += DateTime.Now - since;   // duraklatma süresini toplama ekle
+                pausedAt = null;
                 PauseButton.Content = "Duraklat";
             }
             else
             {
                 pauseSource.Pause();
+                pausedAt = DateTime.Now;
                 PauseButton.Content = "Devam Et";
                 ScanMessageText.Text = "Duraklatıldı.";
             }
@@ -204,7 +210,6 @@ namespace Gozcu.App
         {
             HomePanel.Visibility = Visibility.Collapsed;
             SummaryPanel.Visibility = Visibility.Collapsed;
-            ProcessResults.Visibility = Visibility.Collapsed;   // geçici tablo
             ScanningPanel.Visibility = Visibility.Visible;
 
             ScanTitle.Text = title;
@@ -214,6 +219,7 @@ namespace Gozcu.App
             CancelButton.IsEnabled = true;
             PauseButton.Content = "Duraklat";
             PauseButton.IsEnabled = canPause;   // hızlı taramada duraklatma yok
+            PauseButton.Visibility = canPause ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void ShowSummary(ScanReport report)
@@ -227,7 +233,7 @@ namespace Gozcu.App
 
             string detail =
                 $"Tür: {(report.ScanType == ScanType.Full ? "Tam" : "Hızlı")} · " +
-                $"Süre: {FormatDuration(report.Duration)} · " +
+                $"Süre: {FormatDuration(ActiveDuration(report))} · " +
                 $"İncelenen: {report.ReviewedCount} · Temiz: {report.CleanCount} · Bulgu: {report.Findings.Count}";
             if (report.ScanType == ScanType.Full)
                 detail += $" · Taranan dosya: {report.ScannedFileCount} · Atlanan klasör: {report.SkippedDirectoryCount}";
@@ -285,6 +291,8 @@ namespace Gozcu.App
         private void StartElapsedTimer()
         {
             scanStartedAt = DateTime.Now;
+            pausedAt = null;
+            pausedTotal = TimeSpan.Zero;
             ElapsedText.Text = "00:00";
             elapsedTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
             elapsedTimer.Tick -= ElapsedTimer_Tick;
@@ -293,47 +301,22 @@ namespace Gozcu.App
         }
 
         private void ElapsedTimer_Tick(object? sender, EventArgs e)
-            => ElapsedText.Text = FormatDuration(DateTime.Now - scanStartedAt);
+        {
+            // Duraklatılmışsa sayaç duraklatma anında donar.
+            DateTime end = pausedAt ?? DateTime.Now;
+            ElapsedText.Text = FormatDuration(end - scanStartedAt - pausedTotal);
+        }
+
+        // Raporun süresi duraklatma süresini de içerir; kullanıcıya yalnızca çalışılan süreyi gösteriyoruz.
+        private TimeSpan ActiveDuration(ScanReport report)
+        {
+            TimeSpan paused = pausedTotal;
+            if (pausedAt is { } since) paused += DateTime.Now - since;
+            TimeSpan active = report.Duration - paused;
+            return active < TimeSpan.Zero ? TimeSpan.Zero : active;
+        }
 
         private static string FormatDuration(TimeSpan t)
             => $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
-
-        // GEÇİCİ süreç tablosu (GOZ-02'den kalma). GOZ-13'ün sonunda bu metot ve ProcessResults tablosu kaldırılacak.
-        // Scanner types must only be loaded after the button handler has entered its try block.
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static async Task<(System.Collections.IEnumerable Rows, int Count)> BuildProcessRowsAsync(CancellationToken cancellationToken)
-        {
-            var processes = await new ProcessScanner().ScanAsync(cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            var rows = processes.Select(result =>
-            {
-                RiskResult risk = RiskScorer.Evaluate(result.Process, result.Signature);
-                return new
-                {
-                    result.Process.Pid,
-                    result.Process.Name,
-                    result.Process.Path,
-                    Publisher = result.Signature.Publisher,
-                    Signature = result.Signature.Status switch
-                    {
-                        SignatureStatus.Valid => "Geçerli",
-                        SignatureStatus.NotSigned => "İmzasız",
-                        SignatureStatus.Invalid => "Geçersiz",
-                        _ => "Doğrulanamadı"
-                    },
-                    RiskScore = risk.Score,
-                    RiskLevel = risk.Level switch
-                    {
-                        RiskLevel.Low => "Düşük",
-                        RiskLevel.Medium => "Orta",
-                        RiskLevel.High => "Yüksek",
-                        _ => "Kritik"
-                    },
-                    RiskReason = string.Join(" ", risk.Reasons)
-                };
-            }).ToList();
-
-            return (rows, processes.Count);
-        }
     }
 }
