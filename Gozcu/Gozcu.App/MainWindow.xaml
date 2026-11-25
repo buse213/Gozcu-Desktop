@@ -10,7 +10,9 @@
                 <DropShadowEffect BlurRadius="20" ShadowDepth="5" Opacity="0.08" Color="Black"/>
             </Border.Effect>
             <DockPanel Margin="24">
-                <StackPanel DockPanel.Dock="Top" HorizontalAlignment="Center">
+
+                <!-- ANA EKRAN -->
+                <StackPanel x:Name="HomePanel" DockPanel.Dock="Top" HorizontalAlignment="Center">
                     <TextBlock Text="🛡️" FontSize="48" HorizontalAlignment="Center" Margin="0,0,0,10"/>
                     <TextBlock Text="Gözcü" FontSize="32" FontWeight="Bold" Foreground="#1E293B"
                                HorizontalAlignment="Center" Margin="0,0,0,5"/>
@@ -20,12 +22,72 @@
                     <Button x:Name="ScanButton" Content="Taramayı Başlat" Style="{StaticResource ModernButtonStyle}"
                             Width="240" Height="55" Click="TaramayiBaslat_Click"/>
                     <Button Content="Ayarlar" Click="Ayarlar_Click"
-        Style="{StaticResource ModernButtonStyle}"
-        Width="140" Height="40" Margin="0,12,0,0" HorizontalAlignment="Center"/>
+                            Style="{StaticResource ModernButtonStyle}"
+                            Width="140" Height="40" Margin="0,12,0,0" HorizontalAlignment="Center"/>
 
                     <TextBlock x:Name="ScanStatus" Text="Son tarama: henüz yapılmadı" FontSize="12" Foreground="#94A3B8"
                                HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,12"/>
                 </StackPanel>
+
+                <!-- TARAMA EKRANI -->
+                <StackPanel x:Name="ScanningPanel" DockPanel.Dock="Top" Visibility="Collapsed"
+                            HorizontalAlignment="Center" Width="520" Margin="0,30,0,0">
+                    <TextBlock x:Name="ScanTitle" Text="Hızlı tarama çalışıyor" FontSize="22" FontWeight="SemiBold"
+                               Foreground="#1E293B" HorizontalAlignment="Center" Margin="0,0,0,16"/>
+                    <ProgressBar x:Name="ScanProgressBar" Minimum="0" Maximum="100" Value="0" Height="14"/>
+                    <DockPanel Margin="0,8,0,0">
+                        <TextBlock x:Name="ScanPercentText" DockPanel.Dock="Right" Text="%0" Foreground="#64748B"/>
+                        <TextBlock x:Name="ScanMessageText" Text="Hazırlanıyor..." Foreground="#64748B"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,14,0,0">
+                        <TextBlock Text="Geçen süre: " Foreground="#94A3B8"/>
+                        <TextBlock x:Name="ElapsedText" Text="00:00" FontWeight="SemiBold" Foreground="#1E293B"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,22,0,0">
+                        <Button x:Name="PauseButton" Content="Duraklat" Click="Duraklat_Click"
+                                Style="{StaticResource ModernButtonStyle}" Width="120" Height="40" Margin="0,0,8,0"/>
+                        <Button x:Name="CancelButton" Content="İptal" Click="Iptal_Click"
+                                Style="{StaticResource ModernButtonStyle}" Width="120" Height="40"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- ÖZET EKRANI -->
+                <StackPanel x:Name="SummaryPanel" DockPanel.Dock="Top" Visibility="Collapsed"
+                            HorizontalAlignment="Center" Width="760" Margin="0,20,0,0">
+                    <TextBlock x:Name="SummaryResultText" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"/>
+                    <TextBlock x:Name="SummaryDetailText" TextWrapping="Wrap" TextAlignment="Center"
+                               Foreground="#64748B" Margin="0,6,0,0"/>
+                    <TextBlock x:Name="SummaryNoteText" TextWrapping="Wrap" TextAlignment="Center"
+                               Foreground="#B45309" Margin="0,6,0,0"/>
+                    <DataGrid x:Name="FindingsGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                              CanUserAddRows="False" HeadersVisibility="Column" MaxHeight="240" Margin="0,12,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Seviye" Binding="{Binding Level}" Width="70"/>
+                            <DataGridTextColumn Header="Ad" Binding="{Binding Name}" Width="*"/>
+                            <DataGridTextColumn Header="Kategori" Binding="{Binding Category}" Width="110"/>
+                            <DataGridTextColumn Header="Yol" Binding="{Binding Path}" Width="2*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                        <Setter Property="ToolTip" Value="{Binding Path}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Gerekçe" Binding="{Binding Reason}" Width="3*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <Button Content="Ana ekrana dön" Click="AnaEkranaDon_Click"
+                            Style="{StaticResource ModernButtonStyle}" Width="180" Height="40" Margin="0,12,0,0"/>
+                </StackPanel>
+
+                <!-- GEÇİCİ süreç tablosu (GOZ-02'den kalma). GOZ-13'ün sonunda kaldırılacak. -->
                 <DataGrid x:Name="ProcessResults" Visibility="Collapsed"
                           AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
                           HeadersVisibility="Column">
