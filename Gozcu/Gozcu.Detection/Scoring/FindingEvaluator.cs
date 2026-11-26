@@ -22,12 +22,24 @@ public sealed class FindingEvaluator
         { "svchost.exe", "lsass.exe", "csrss.exe", "winlogon.exe", "services.exe", "explorer.exe" };
 
     private readonly HashSet<string> _trustedPublishers;
+    private readonly HashSet<string> _userTrustedHashes;
 
-    /// <param name="trustedPublishers">Güvenilir yayıncı adları (örn. "Microsoft Corporation").</param>
-    public FindingEvaluator(IEnumerable<string>? trustedPublishers = null)
+    /// <param name="trustedPublishers">
+    /// Ek güvenilir yayıncı adları. KnownTrustedPublishers listesi her zaman geçerlidir (GOZ-16),
+    /// bu parametre yalnızca ona ek olarak kullanılır.
+    /// </param>
+    /// <param name="userTrustedHashes">
+    /// Kullanıcının "Güvenilir İşaretle" dediği dosyaların SHA-256 özetleri (ITrustStore.GetAllAsync'ten).
+    /// </param>
+    public FindingEvaluator(
+        IEnumerable<string>? trustedPublishers = null,
+        IEnumerable<string>? userTrustedHashes = null)
     {
         _trustedPublishers = new HashSet<string>(
             trustedPublishers ?? Array.Empty<string>(),
+            StringComparer.OrdinalIgnoreCase);
+        _userTrustedHashes = new HashSet<string>(
+            userTrustedHashes ?? Array.Empty<string>(),
             StringComparer.OrdinalIgnoreCase);
     }
 
@@ -47,7 +59,7 @@ public sealed class FindingEvaluator
             card.Add(ImpostorPoints,
                 "Windows'un kendi sürecinin adını taşıyor ama sistem klasöründe değil (ad taklidi olabilir).");
 
-        return Build(process.Name, path, FindingCategory.Other, card);
+        return ApplyUserTrust(Build(process.Name, path, FindingCategory.Other, card));
     }
 
     public Finding EvaluateStartupItem(StartupScanResult scan)
@@ -62,7 +74,7 @@ public sealed class FindingEvaluator
         AddSignaturePoints(card, item.Name, item.ExePath, scan.Signature);
         AddRiskyFolderPoints(card, item.ExePath);
 
-        return Build(item.Name, item.ExePath, FindingCategory.Persistence, card);
+        return ApplyUserTrust(Build(item.Name, item.ExePath, FindingCategory.Persistence, card));
     }
 
     public Finding EvaluateMediaAccess(MediaAccessScanResult scan)
@@ -93,7 +105,7 @@ public sealed class FindingEvaluator
             AddRiskyFolderPoints(card, record.Ad);
         }
 
-        return Build(name, path, category, card);
+        return ApplyUserTrust(Build(name, path, category, card));
     }
 
     /// <summary>Puanı risk seviyesine çevirir. RiskScorer'daki eşiklerle aynı olmalı.</summary>
@@ -107,10 +119,41 @@ public sealed class FindingEvaluator
 
     // ---------- yardımcı metotlar ----------
 
+    /// <summary>
+    /// İmza GEÇERLİ olmalı ve yayıncı güvenilir listelerden birinde olmalı.
+    /// Yalnızca yayıncı adına bakmak yetmez: imzası geçersiz bir dosya da "Microsoft Corporation" adını taşıyabilir.
+    /// </summary>
     private bool IsTrusted(SignatureResult signature) =>
         signature.Status == SignatureStatus.Valid
         && !string.IsNullOrWhiteSpace(signature.Publisher)
-        && _trustedPublishers.Contains(signature.Publisher!);
+        && (_trustedPublishers.Contains(signature.Publisher!)
+            || KnownTrustedPublishers.IsKnownPublisher(signature.Publisher));
+
+    /// <summary>
+    /// Kullanıcı bu dosyayı daha önce "Güvenilir İşaretle" dediyse tekrar uyarı vermeyiz (US-013).
+    /// Eşleşme dosya özeti ile yapılır: dosya değişirse (ör. aynı yola başka bir program yazılırsa) güven geçerli olmaz.
+    /// Özet yalnızca Orta ve üzeri bulgular için hesaplanır, her süreci hash'lemek taramayı yavaşlatırdı.
+    /// </summary>
+    private Finding ApplyUserTrust(Finding finding)
+    {
+        if (_userTrustedHashes.Count == 0 || finding.Level < RiskLevel.Medium)
+            return finding;
+
+        string? hash = FileHash.TryComputeSha256(finding.Path);
+        if (hash is null || !_userTrustedHashes.Contains(hash))
+            return finding;
+
+        return new Finding
+        {
+            Name = finding.Name,
+            Path = finding.Path,
+            Category = finding.Category,
+            Level = RiskLevel.Low,
+            Score = 0,
+            Reason = "Bu öğeyi daha önce güvenilir olarak işaretlediniz.",
+            RecommendedAction = ActionFor(RiskLevel.Low)
+        };
+    }
 
     /// <summary>İmza puanını yeniden hesaplamak yerine RiskScorer'a soruyoruz.</summary>
     private static void AddSignaturePoints(ScoreCard card, string name, string? path, SignatureResult signature)
