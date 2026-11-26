@@ -31,31 +31,31 @@ namespace Gozcu.Data.Migrations
                     b.ToTable("AppSettings");
                 });
 
-            modelBuilder.Entity("Gozcu.Data.ScanHistory", b =>
+            modelBuilder.Entity("Gozcu.Data.Entities.DefinitionSet", b =>
                 {
                     b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
-                    b.Property<DateTime?>("FinishedAtUtc")
+                    b.Property<DateTime>("ImportedAtUtc")
                         .HasColumnType("TEXT");
 
-                    b.Property<bool>("HasFindings")
-                        .HasColumnType("INTEGER");
+                    b.Property<byte[]>("JsonContent")
+                        .IsRequired()
+                        .HasColumnType("BLOB");
 
-                    b.Property<string>("ReportJson")
+                    b.Property<string>("Signature")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
-                    b.Property<int>("ScanType")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime>("StartedAtUtc")
+                    b.Property<string>("Version")
+                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
 
-                    b.ToTable("ScanHistories");
+                    b.ToTable("DefinitionSets");
                 });
+
             modelBuilder.Entity("Gozcu.Data.Entities.TrustedItem", b =>
                 {
                     b.Property<int>("Id")
@@ -83,6 +83,32 @@ namespace Gozcu.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("TrustedItems");
+                });
+
+            modelBuilder.Entity("Gozcu.Data.ScanHistory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("FinishedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("HasFindings")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ReportJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("ScanType")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("StartedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ScanHistories");
                 });
 #pragma warning restore 612, 618
         }

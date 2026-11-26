@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "version": "2026.11.26.1",
+  "createdAtUtc": "2026-11-26T09:00:00Z",
+  "definitions": [
+    {
+      "id": "GZ-0001",
+      "name": "OrnekKeylogger",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "category": "Keyboard",
+      "level": "Critical",
+      "description": "Test amaçlı örnek tanım."
+    }
+  ]
+}

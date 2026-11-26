@@ -10,6 +10,7 @@ public class GozcuDbContext : DbContext
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<ScanHistory> ScanHistories => Set<ScanHistory>();
     public DbSet<TrustedItem> TrustedItems => Set<TrustedItem>();
+    public DbSet<DefinitionSet> DefinitionSets => Set<DefinitionSet>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -17,5 +18,8 @@ public class GozcuDbContext : DbContext
 
         // Aynı dosya iki kez eklenmesin, arama hızlı olsun.
         modelBuilder.Entity<TrustedItem>().HasIndex(x => x.FileHash).IsUnique();
+
+        // Id'yi biz veriyoruz (her zaman 1), veritabanı otomatik artırmasın.
+        modelBuilder.Entity<DefinitionSet>().Property(x => x.Id).ValueGeneratedNever();
     }
 }
