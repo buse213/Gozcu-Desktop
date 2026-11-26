@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Gozcu.Detection;
+using Gozcu.Detection.Definitions;
 using Gozcu.Scanner;
 using Gozcu.Scanner.FullScan;
 using Gozcu.Scanner.Models;
@@ -18,9 +19,52 @@ namespace Gozcu.App
         private TimeSpan pausedTotal;               // şimdiye kadar duraklatılarak geçen toplam süre
         private PauseTokenSource? pauseSource;
 
+        // GOZ-21: tanım güncelleme. Rapora yazılacak sürüm burada tutulur.
+        private static readonly TimeSpan DefinitionCheckInterval = TimeSpan.FromHours(6);
+        private string definitionVersion = DefinitionUpdateResult.NoDefinitionsVersion;
+        private Task definitionUpdateTask = Task.CompletedTask;
+        private DispatcherTimer? definitionTimer;
+
         public MainWindow()
         {
             InitializeComponent();
+
+            // Açılışta bir kez, sonra belirli aralıklarla tanımları kontrol et (US-018).
+            Loaded += (_, _) =>
+            {
+                definitionUpdateTask = UpdateDefinitionsAsync();
+                definitionTimer = new DispatcherTimer { Interval = DefinitionCheckInterval };
+                definitionTimer.Tick += (_, _) => definitionUpdateTask = UpdateDefinitionsAsync();
+                definitionTimer.Start();
+            };
+        }
+
+        /// <summary>
+        /// Tanımları günceller. Hiçbir durumda hata fırlatmaz: internet yoksa veya dosya bozuksa
+        /// mevcut tanımlarla devam edilir, sadece log'a yazılır.
+        /// </summary>
+        private async Task UpdateDefinitionsAsync()
+        {
+            try
+            {
+                DefinitionUpdateResult result = await Task.Run(async () =>
+                {
+                    using var db = Gozcu.Data.DatabaseInitializer.Create();
+                    var updater = new DefinitionUpdater(
+                       new LocalFileDefinitionSource(
+    System.IO.Path.Combine(AppContext.BaseDirectory, "Definitions", "definitions.json")),
+                        new Gozcu.Data.DefinitionStore(db),
+                        new DefinitionVerifier());
+                    return await updater.UpdateAsync();
+                });
+
+                definitionVersion = result.Version;
+                AppLog.Write("Tanım güncelleme: " + result.Message);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Tanım güncelleme başarısız: " + ex.Message);
+            }
         }
 
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
@@ -39,6 +83,7 @@ namespace Gozcu.App
         protected override void OnClosed(EventArgs e)
         {
             scanCancellation?.Cancel();
+            definitionTimer?.Stop();
             base.OnClosed(e);
         }
 
@@ -68,6 +113,10 @@ namespace Gozcu.App
             using var cancellation = new CancellationTokenSource();
             scanCancellation = cancellation;
             ScanButton.IsEnabled = false;
+
+            // Açılıştaki güncelleme hâlâ sürüyorsa bitmesini bekle, rapora doğru sürüm yazılsın.
+            await definitionUpdateTask;
+            string version = definitionVersion;
 
             try
             {
@@ -108,8 +157,8 @@ namespace Gozcu.App
 
                 // Task.Run: tarama arka plan thread'inde çalışır, pencere donmaz.
                 ScanReport report = await Task.Run(() => scanType == ScanType.Full
-                    ? CreateFullScanner(limited).RunFullScanAsync(progress, pause.Token, cancellation.Token)
-                    : CreateQuickScanner(limited).RunQuickScanAsync(progress, cancellation.Token));
+                    ? CreateFullScanner(limited, version).RunFullScanAsync(progress, pause.Token, cancellation.Token)
+                    : CreateQuickScanner(limited, version).RunQuickScanAsync(progress, cancellation.Token));
 
                 ShowSummary(report);
             }
@@ -152,19 +201,19 @@ namespace Gozcu.App
 
         // Scanner tipleri yalnızca try içinde yüklensin diye ayrı ve NoInlining.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static QuickScanner CreateQuickScanner(bool limited)
+        private static QuickScanner CreateQuickScanner(bool limited, string definitionVersion)
         {
             return new QuickScanner(
                 new ScannerProcessSource(),
                 new ScannerStartupSource(),
                 new ScannerMediaAccessSource(),
                 new FindingEvaluator(userTrustedHashes: LoadTrustedHashes()),
-                "yerel-1.0",
+                definitionVersion,
                 limited);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static FullScanner CreateFullScanner(bool limited)
+        private static FullScanner CreateFullScanner(bool limited, string definitionVersion)
         {
             return new FullScanner(
                 new ScannerProcessSource(),
@@ -173,7 +222,7 @@ namespace Gozcu.App
                 new ScannerMediaAccessSource(),
                 new FileSystemSource(),
                 new FindingEvaluator(userTrustedHashes: LoadTrustedHashes()),
-                "yerel-1.0",
+                definitionVersion,
                 limited);
         }
 
@@ -251,7 +300,8 @@ namespace Gozcu.App
             string detail =
                 $"Tür: {(report.ScanType == ScanType.Full ? "Tam" : "Hızlı")} · " +
                 $"Süre: {FormatDuration(ActiveDuration(report))} · " +
-                $"İncelenen: {report.ReviewedCount} · Temiz: {report.CleanCount} · Bulgu: {report.Findings.Count}";
+                $"İncelenen: {report.ReviewedCount} · Temiz: {report.CleanCount} · Bulgu: {report.Findings.Count} · " +
+                $"Tanım sürümü: {report.DefinitionVersion}";
             if (report.ScanType == ScanType.Full)
                 detail += $" · Taranan dosya: {report.ScannedFileCount} · Atlanan klasör: {report.SkippedDirectoryCount}";
             SummaryDetailText.Text = detail;
