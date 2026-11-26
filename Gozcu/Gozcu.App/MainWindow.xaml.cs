@@ -52,6 +52,7 @@ namespace Gozcu.App
         private void Iptal_Click(object sender, RoutedEventArgs e)
         {
             CancelButton.IsEnabled = false;
+            PauseButton.IsEnabled = false;   // iptal sürerken duraklatma anlamsız
             ScanMessageText.Text = "İptal ediliyor...";
             scanCancellation?.Cancel();   // iptal sinyalini gönderir
         }
@@ -227,7 +228,7 @@ namespace Gozcu.App
             ScanningPanel.Visibility = Visibility.Collapsed;
             SummaryPanel.Visibility = Visibility.Visible;
 
-            var (resultText, resultColor) = ResultStyle(report.Result.ToString());
+            var (resultText, resultColor) = ResultStyle(report.Result);
             SummaryResultText.Text = resultText;
             SummaryResultText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(resultColor));
 
@@ -249,9 +250,9 @@ namespace Gozcu.App
             // Tabloda Türkçe görünsün diye her bulguyu ekran satırına çeviriyoruz.
             FindingsGrid.ItemsSource = report.Findings.Select(f => new
             {
-                Level = LevelText(f.Level.ToString()),
+                Level = LevelText(f.Level),
                 f.Name,
-                Category = CategoryText(f.Category.ToString()),
+                Category = CategoryText(f.Category),
                 f.Path,
                 f.Reason
             }).ToList();
@@ -259,33 +260,33 @@ namespace Gozcu.App
             ScanStatus.Text = $"Son tarama: {report.StartedAt:g} · {resultText}";
         }
 
-        // Sonuç adını Türkçe etikete ve renge çevirir. Tanımadığı ad olduğu gibi görünür.
-        private static (string Text, string Color) ResultStyle(string name) => name switch
+        // Sonucu Türkçe etikete ve renge çevirir. Enum ile yazıldığı için ad değişirse derleyici uyarır.
+        private static (string Text, string Color) ResultStyle(OverallResult result) => result switch
         {
-            "Clean" => ("Temiz", "#16A34A"),
-            "SuspiciousFindings" or "Suspicious" => ("Şüpheli bulgu var", "#D97706"),
-            "ThreatFound" or "Threat" or "ThreatDetected" => ("Tehdit bulundu", "#DC2626"),
-            _ => (name, "#1E293B")
+            OverallResult.Clean => ("Temiz", "#16A34A"),
+            OverallResult.SuspiciousFindings => ("Şüpheli bulgu var", "#D97706"),
+            OverallResult.ThreatFound => ("Tehdit bulundu", "#DC2626"),
+            _ => (result.ToString(), "#1E293B")
         };
 
-        private static string LevelText(string name) => name switch
+        private static string LevelText(RiskLevel level) => level switch
         {
-            "Low" => "Düşük",
-            "Medium" => "Orta",
-            "High" => "Yüksek",
-            "Critical" => "Kritik",
-            _ => name
+            RiskLevel.Low => "Düşük",
+            RiskLevel.Medium => "Orta",
+            RiskLevel.High => "Yüksek",
+            RiskLevel.Critical => "Kritik",
+            _ => level.ToString()
         };
 
-        private static string CategoryText(string name) => name switch
+        private static string CategoryText(FindingCategory category) => category switch
         {
-            "Keyboard" => "Klavye",
-            "Audio" => "Ses",
-            "Camera" => "Kamera",
-            "ScreenRecording" => "Ekran kaydı",
-            "Persistence" => "Kalıcı yerleşim",
-            "Other" => "Diğer",
-            _ => name
+            FindingCategory.Keyboard => "Klavye",
+            FindingCategory.Audio => "Ses",
+            FindingCategory.Camera => "Kamera",
+            FindingCategory.ScreenRecording => "Ekran kaydı",
+            FindingCategory.Persistence => "Kalıcı yerleşim",
+            FindingCategory.Other => "Diğer",
+            _ => category.ToString()
         };
 
         private void StartElapsedTimer()
