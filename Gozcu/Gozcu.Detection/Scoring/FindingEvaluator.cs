@@ -75,6 +75,12 @@ public sealed class FindingEvaluator
         var card = new ScoreCard();
         card.Add(StartupPoints, $"Bilgisayar açılınca otomatik başlıyor ({item.LocationType}).");
         AddSignaturePoints(card, item.Name, item.ExePath, scan.Signature);
+
+        // Hem imzasız hem açılışta otomatik başlıyorsa kalıcı yerleşim şüphesi artar.
+        if (scan.Signature.Status == SignatureStatus.NotSigned)
+            card.Add(ScoringWeights.UnsignedAutoStart,
+                "İmzasız bir program olduğu halde bilgisayar açılınca otomatik başlıyor.");
+
         AddRiskyFolderPoints(card, item.ExePath);
 
         return ApplyUserTrust(Build(item.Name, item.ExePath, FindingCategory.Persistence, card));

@@ -125,14 +125,28 @@ public class FindingEvaluatorTests
     }
 
     [Fact]
-    public void Unsigned_startup_item_in_temp_is_medium_persistence()
+    public void Unsigned_startup_item_in_temp_is_high_persistence()
     {
         var scan = StartupItem("helper", @"C:\Users\ali\AppData\Local\Temp\helper.exe", SignatureStatus.NotSigned);
 
         var finding = _evaluator.EvaluateStartupItem(scan);
 
         Assert.Equal(FindingCategory.Persistence, finding.Category);
-        Assert.Equal(RiskLevel.Medium, finding.Level);     // 1 + 2 + 2 = 5
+        Assert.Equal(RiskLevel.High, finding.Level);       // 1 + 2 + 2 (imzasız+otomatik) + 2 = 7
+    }
+
+    [Fact]
+    public void Unsigned_startup_item_gets_the_unsigned_autostart_points()
+    {
+        const string path = @"C:\Program Files\Tool\helper.exe";
+
+        var unsigned = _evaluator.EvaluateStartupItem(StartupItem("helper", path, SignatureStatus.NotSigned));
+        var signed = _evaluator.EvaluateStartupItem(StartupItem("helper", path, SignatureStatus.Valid));
+
+        Assert.Equal(
+            signed.Score + ScoringWeights.SignatureNotSigned + ScoringWeights.UnsignedAutoStart,
+            unsigned.Score);
+        Assert.Contains("İmzasız bir program olduğu halde", unsigned.Reason);
     }
 
     [Theory]
