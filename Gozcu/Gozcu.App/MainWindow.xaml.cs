@@ -17,8 +17,6 @@ namespace Gozcu.App
         private DateTime? pausedAt;                 // duraklatıldıysa duraklatma anı
         private TimeSpan pausedTotal;               // şimdiye kadar duraklatılarak geçen toplam süre
         private PauseTokenSource? pauseSource;
-        private static readonly string[] TrustedPublishers =
-            { "Microsoft Corporation", "Google LLC", "Mozilla Corporation" };
 
         public MainWindow()
         {
@@ -160,7 +158,7 @@ namespace Gozcu.App
                 new ScannerProcessSource(),
                 new ScannerStartupSource(),
                 new ScannerMediaAccessSource(),
-                new FindingEvaluator(TrustedPublishers),
+                new FindingEvaluator(userTrustedHashes: LoadTrustedHashes()),
                 "yerel-1.0",
                 limited);
         }
@@ -174,9 +172,27 @@ namespace Gozcu.App
                 new ScannerPersistentSource(),
                 new ScannerMediaAccessSource(),
                 new FileSystemSource(),
-                new FindingEvaluator(TrustedPublishers),
+                new FindingEvaluator(userTrustedHashes: LoadTrustedHashes()),
                 "yerel-1.0",
                 limited);
+        }
+
+        // Gozcu.Data tam adla yazıldı: "using Gozcu.Data" eklenirse ScanType iki projede de olduğu için karışıyor.
+        // Kullanıcının "Güvenilir İşaretle" dediği dosyaların özetleri (GOZ-16).
+        // Okunamazsa tarama yine yapılır, sadece işaretli öğeler de uyarı verir.
+        private static IReadOnlyList<string> LoadTrustedHashes()
+        {
+            try
+            {
+                using var db = Gozcu.Data.DatabaseInitializer.Create();
+                var entries = new Gozcu.Data.TrustStore(db).GetAllAsync().GetAwaiter().GetResult();
+                return entries.Select(e => e.FileHash).ToList();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Güvenilir liste okunamadı: " + ex.Message);
+                return Array.Empty<string>();
+            }
         }
 
         private void Duraklat_Click(object sender, RoutedEventArgs e)
