@@ -1,7 +1,10 @@
 ﻿using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Gozcu.Detection;
 using Gozcu.Scanner;
+using Gozcu.Scanner.FullScan;
 using Gozcu.Scanner.Models;
 
 namespace Gozcu.App
@@ -9,6 +12,13 @@ namespace Gozcu.App
     public partial class MainWindow : Window
     {
         private CancellationTokenSource? scanCancellation;
+        private DispatcherTimer? elapsedTimer;
+        private DateTime scanStartedAt;
+        private DateTime? pausedAt;                 // duraklatıldıysa duraklatma anı
+        private TimeSpan pausedTotal;               // şimdiye kadar duraklatılarak geçen toplam süre
+        private PauseTokenSource? pauseSource;
+        private static readonly string[] TrustedPublishers =
+            { "Microsoft Corporation", "Google LLC", "Mozilla Corporation" };
 
         public MainWindow()
         {
@@ -33,9 +43,23 @@ namespace Gozcu.App
             scanCancellation?.Cancel();
             base.OnClosed(e);
         }
+
         private void Ayarlar_Click(object sender, RoutedEventArgs e)
         {
             new SettingsWindow { Owner = this }.ShowDialog();
+        }
+
+        private void Iptal_Click(object sender, RoutedEventArgs e)
+        {
+            CancelButton.IsEnabled = false;
+            PauseButton.IsEnabled = false;   // iptal sürerken duraklatma anlamsız
+            ScanMessageText.Text = "İptal ediliyor...";
+            scanCancellation?.Cancel();   // iptal sinyalini gönderir
+        }
+
+        private void AnaEkranaDon_Click(object sender, RoutedEventArgs e)
+        {
+            ShowHome();
         }
 
         private async void TaramayiBaslat_Click(object sender, RoutedEventArgs e)
@@ -49,6 +73,10 @@ namespace Gozcu.App
 
             try
             {
+                ScanType? chosen = AskScanType();
+                if (chosen is null) return;            // kullanıcı vazgeçti
+                ScanType scanType = chosen.Value;
+
                 bool limited = !ScanElevation.IsAdministrator();
                 if (limited)
                 {
@@ -64,71 +92,232 @@ namespace Gozcu.App
                     }
                 }
 
-                ScanStatus.Text = limited
-                    ? "Sınırlı tarama sürüyor…"
-                    : "Çalışan süreçler ve imzaları denetleniyor…";
-                var (rows, count) = await BuildProcessRowsAsync(cancellation.Token);
-                ProcessResults.ItemsSource = rows;
-                ProcessResults.Visibility = Visibility.Visible;
-                ScanStatus.Text = limited
-                    ? $"Sınırlı tarama · Listelenen süreç sayısı: {count}. Bazı sistem süreçlerinin dosya bilgileri okunamayabilir."
-                    : $"Listelenen süreç sayısı: {count}";
+                ShowScanning(scanType == ScanType.Full ? "Tam tarama çalışıyor" : "Hızlı tarama çalışıyor",
+                             canPause: scanType == ScanType.Full);
+                StartElapsedTimer();
+
+                // Progress<T> pencere thread'inde oluşturulduğu için bildirimler pencereye taşınır.
+                var progress = new Progress<ScanProgress>(p =>
+                {
+                    if (scanCancellation is null) return;   // tarama bitti, geç gelen bildirimi yok say
+                    ScanProgressBar.Value = p.Percent;
+                    ScanPercentText.Text = $"%{p.Percent}";
+                    ScanMessageText.Text = p.Message;
+                });
+
+                pauseSource = new PauseTokenSource();
+                PauseTokenSource pause = pauseSource;   // arka plandaki lambda için yerel kopya
+
+                // Task.Run: tarama arka plan thread'inde çalışır, pencere donmaz.
+                ScanReport report = await Task.Run(() => scanType == ScanType.Full
+                    ? CreateFullScanner(limited).RunFullScanAsync(progress, pause.Token, cancellation.Token)
+                    : CreateQuickScanner(limited).RunQuickScanAsync(progress, cancellation.Token));
+
+                ShowSummary(report);
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
-                // The window has closed.
+                // Pencere kapandı.
             }
             catch (Exception ex)
             {
-                AppLog.Write($"Süreç taraması tamamlanamadı: {ex}");
-                ProcessResults.ItemsSource = null;
-                ProcessResults.Visibility = Visibility.Collapsed;
+                AppLog.Write($"Tarama tamamlanamadı: {ex}");
+                ShowHome();
                 ScanStatus.Text = ex.HResult == unchecked((int)0x800711C7)
                     ? "Windows Uygulama Denetimi tarayıcıyı engelledi."
-                    : "Süreç taraması tamamlanamadı. Tekrar deneyin.";
+                    : "Tarama tamamlanamadı. Tekrar deneyin.";
             }
             finally
             {
+                elapsedTimer?.Stop();
+                pauseSource = null;
                 scanCancellation = null;
                 ScanButton.IsEnabled = true;
             }
         }
 
-        // Scanner types must only be loaded after the button handler has entered its try block.
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static async Task<(System.Collections.IEnumerable Rows, int Count)> BuildProcessRowsAsync(CancellationToken cancellationToken)
+        private ScanType? AskScanType()
         {
-            var processes = await new ProcessScanner().ScanAsync(cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            var rows = processes.Select(result =>
+            var choice = MessageBox.Show(this,
+                "Hangi taramayı yapmak istersiniz?\n\n" +
+                "EVET: Hızlı tarama. Çalışan süreçler, başlangıç öğeleri, kamera ve mikrofon erişimi. Birkaç dakika sürer.\n\n" +
+                "HAYIR: Tam tarama. Tüm sürücüler, hizmetler ve zamanlanmış görevler. Uzun sürebilir.",
+                "Tarama türü", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+
+            return choice switch
             {
-                RiskResult risk = RiskScorer.Evaluate(result.Process, result.Signature);
-                return new
-                {
-                    result.Process.Pid,
-                    result.Process.Name,
-                    result.Process.Path,
-                    Publisher = result.Signature.Publisher,
-                    Signature = result.Signature.Status switch
-                    {
-                        SignatureStatus.Valid => "Geçerli",
-                        SignatureStatus.NotSigned => "İmzasız",
-                        SignatureStatus.Invalid => "Geçersiz",
-                        _ => "Doğrulanamadı"
-                    },
-                    RiskScore = risk.Score,
-                    RiskLevel = risk.Level switch
-                    {
-                        RiskLevel.Low => "Düşük",
-                        RiskLevel.Medium => "Orta",
-                        RiskLevel.High => "Yüksek",
-                        _ => "Kritik"
-                    },
-                    RiskReason = string.Join(" ", risk.Reasons)
-                };
+                MessageBoxResult.Yes => ScanType.Quick,
+                MessageBoxResult.No => ScanType.Full,
+                _ => null
+            };
+        }
+
+        // Scanner tipleri yalnızca try içinde yüklensin diye ayrı ve NoInlining.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static QuickScanner CreateQuickScanner(bool limited)
+        {
+            return new QuickScanner(
+                new ScannerProcessSource(),
+                new ScannerStartupSource(),
+                new ScannerMediaAccessSource(),
+                new FindingEvaluator(TrustedPublishers),
+                "yerel-1.0",
+                limited);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static FullScanner CreateFullScanner(bool limited)
+        {
+            return new FullScanner(
+                new ScannerProcessSource(),
+                new ScannerStartupSource(),
+                new ScannerPersistentSource(),
+                new ScannerMediaAccessSource(),
+                new FileSystemSource(),
+                new FindingEvaluator(TrustedPublishers),
+                "yerel-1.0",
+                limited);
+        }
+
+        private void Duraklat_Click(object sender, RoutedEventArgs e)
+        {
+            if (pauseSource is null) return;
+
+            if (pauseSource.IsPaused)
+            {
+                pauseSource.Resume();
+                if (pausedAt is { } since)
+                    pausedTotal += DateTime.Now - since;   // duraklatma süresini toplama ekle
+                pausedAt = null;
+                PauseButton.Content = "Duraklat";
+            }
+            else
+            {
+                pauseSource.Pause();
+                pausedAt = DateTime.Now;
+                PauseButton.Content = "Devam Et";
+                ScanMessageText.Text = "Duraklatıldı.";
+            }
+        }
+
+        private void ShowHome()
+        {
+            ScanningPanel.Visibility = Visibility.Collapsed;
+            SummaryPanel.Visibility = Visibility.Collapsed;
+            HomePanel.Visibility = Visibility.Visible;
+        }
+
+        private void ShowScanning(string title, bool canPause)
+        {
+            HomePanel.Visibility = Visibility.Collapsed;
+            SummaryPanel.Visibility = Visibility.Collapsed;
+            ScanningPanel.Visibility = Visibility.Visible;
+
+            ScanTitle.Text = title;
+            ScanProgressBar.Value = 0;
+            ScanPercentText.Text = "%0";
+            ScanMessageText.Text = "Hazırlanıyor...";
+            CancelButton.IsEnabled = true;
+            PauseButton.Content = "Duraklat";
+            PauseButton.IsEnabled = canPause;   // hızlı taramada duraklatma yok
+            PauseButton.Visibility = canPause ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void ShowSummary(ScanReport report)
+        {
+            ScanningPanel.Visibility = Visibility.Collapsed;
+            SummaryPanel.Visibility = Visibility.Visible;
+
+            var (resultText, resultColor) = ResultStyle(report.Result);
+            SummaryResultText.Text = resultText;
+            SummaryResultText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(resultColor));
+
+            string detail =
+                $"Tür: {(report.ScanType == ScanType.Full ? "Tam" : "Hızlı")} · " +
+                $"Süre: {FormatDuration(ActiveDuration(report))} · " +
+                $"İncelenen: {report.ReviewedCount} · Temiz: {report.CleanCount} · Bulgu: {report.Findings.Count}";
+            if (report.ScanType == ScanType.Full)
+                detail += $" · Taranan dosya: {report.ScannedFileCount} · Atlanan klasör: {report.SkippedDirectoryCount}";
+            SummaryDetailText.Text = detail;
+
+            var notes = new List<string>();
+            if (report.WasCancelled)
+                notes.Add("Tarama iptal edildi; yalnızca o ana kadar incelenenler gösteriliyor.");
+            if (report.IsLimitedScan)
+                notes.Add("Sınırlı tarama: yönetici izni olmadan bazı sistem süreçleri okunamadı.");
+            SummaryNoteText.Text = string.Join(" ", notes);
+
+            // Tabloda Türkçe görünsün diye her bulguyu ekran satırına çeviriyoruz.
+            FindingsGrid.ItemsSource = report.Findings.Select(f => new
+            {
+                Level = LevelText(f.Level),
+                f.Name,
+                Category = CategoryText(f.Category),
+                f.Path,
+                f.Reason
             }).ToList();
 
-            return (rows, processes.Count);
+            ScanStatus.Text = $"Son tarama: {report.StartedAt:g} · {resultText}";
         }
+
+        // Sonucu Türkçe etikete ve renge çevirir. Enum ile yazıldığı için ad değişirse derleyici uyarır.
+        private static (string Text, string Color) ResultStyle(OverallResult result) => result switch
+        {
+            OverallResult.Clean => ("Temiz", "#16A34A"),
+            OverallResult.SuspiciousFindings => ("Şüpheli bulgu var", "#D97706"),
+            OverallResult.ThreatFound => ("Tehdit bulundu", "#DC2626"),
+            _ => (result.ToString(), "#1E293B")
+        };
+
+        private static string LevelText(RiskLevel level) => level switch
+        {
+            RiskLevel.Low => "Düşük",
+            RiskLevel.Medium => "Orta",
+            RiskLevel.High => "Yüksek",
+            RiskLevel.Critical => "Kritik",
+            _ => level.ToString()
+        };
+
+        private static string CategoryText(FindingCategory category) => category switch
+        {
+            FindingCategory.Keyboard => "Klavye",
+            FindingCategory.Audio => "Ses",
+            FindingCategory.Camera => "Kamera",
+            FindingCategory.ScreenRecording => "Ekran kaydı",
+            FindingCategory.Persistence => "Kalıcı yerleşim",
+            FindingCategory.Other => "Diğer",
+            _ => category.ToString()
+        };
+
+        private void StartElapsedTimer()
+        {
+            scanStartedAt = DateTime.Now;
+            pausedAt = null;
+            pausedTotal = TimeSpan.Zero;
+            ElapsedText.Text = "00:00";
+            elapsedTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+            elapsedTimer.Tick -= ElapsedTimer_Tick;
+            elapsedTimer.Tick += ElapsedTimer_Tick;
+            elapsedTimer.Start();
+        }
+
+        private void ElapsedTimer_Tick(object? sender, EventArgs e)
+        {
+            // Duraklatılmışsa sayaç duraklatma anında donar.
+            DateTime end = pausedAt ?? DateTime.Now;
+            ElapsedText.Text = FormatDuration(end - scanStartedAt - pausedTotal);
+        }
+
+        // Raporun süresi duraklatma süresini de içerir; kullanıcıya yalnızca çalışılan süreyi gösteriyoruz.
+        private TimeSpan ActiveDuration(ScanReport report)
+        {
+            TimeSpan paused = pausedTotal;
+            if (pausedAt is { } since) paused += DateTime.Now - since;
+            TimeSpan active = report.Duration - paused;
+            return active < TimeSpan.Zero ? TimeSpan.Zero : active;
+        }
+
+        private static string FormatDuration(TimeSpan t)
+            => $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
     }
 }
