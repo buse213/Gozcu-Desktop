@@ -207,7 +207,7 @@ namespace Gozcu.App
                 new ScannerProcessSource(),
                 new ScannerStartupSource(),
                 new ScannerMediaAccessSource(),
-                new FindingEvaluator(userTrustedHashes: LoadTrustedHashes()),
+                new FindingEvaluator(userTrustedHashes: LoadTrustedHashes(), windowChecker: new ProcessWindowChecker()),
                 definitionVersion,
                 limited);
         }
@@ -221,7 +221,7 @@ namespace Gozcu.App
                 new ScannerPersistentSource(),
                 new ScannerMediaAccessSource(),
                 new FileSystemSource(),
-                new FindingEvaluator(userTrustedHashes: LoadTrustedHashes()),
+                new FindingEvaluator(userTrustedHashes: LoadTrustedHashes(), windowChecker: new ProcessWindowChecker()),
                 definitionVersion,
                 limited);
         }
