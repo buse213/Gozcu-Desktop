@@ -7,8 +7,8 @@ namespace Gozcu.Detection;
 /// <summary>Tarayıcıdan gelen tek bir kaydı puanlayıp Finding'e çevirir.</summary>
 public sealed class FindingEvaluator
 {
-    // Puanlar tek yerde: ayarlamak gerekince burayı değiştiririz.
-    // İmza puanları (2 ve 4) RiskScorer'dan gelir.
+    // Puanlar ScoringWeights.cs dosyasında (tek yer). Burada sadece kısa adlar var.
+    // İmza puanları da ScoringWeights'ten, RiskScorer üzerinden gelir.
     private const int RiskyFolderPoints = ScoringWeights.RunsFromUserFolder;
     private const int ImpostorPoints = ScoringWeights.NameSpoofing;
     private const int StartupPoints = ScoringWeights.AutoStart;
@@ -23,6 +23,7 @@ public sealed class FindingEvaluator
 
     private readonly HashSet<string> _trustedPublishers;
     private readonly HashSet<string> _userTrustedHashes;
+    private readonly IWindowChecker? _windowChecker;
 
     /// <param name="trustedPublishers">
     /// Ek güvenilir yayıncı adları. KnownTrustedPublishers listesi her zaman geçerlidir (GOZ-16),
@@ -33,8 +34,10 @@ public sealed class FindingEvaluator
     /// </param>
     public FindingEvaluator(
         IEnumerable<string>? trustedPublishers = null,
-        IEnumerable<string>? userTrustedHashes = null)
+        IEnumerable<string>? userTrustedHashes = null,
+        IWindowChecker? windowChecker = null)
     {
+        _windowChecker = windowChecker;
         _trustedPublishers = new HashSet<string>(
             trustedPublishers ?? Array.Empty<string>(),
             StringComparer.OrdinalIgnoreCase);
@@ -97,7 +100,14 @@ public sealed class FindingEvaluator
         card.Add(MediaAccessPoints, $"{noun} erişim kaydı var.");
 
         if (record.SuAnAktif)
+        {
             card.Add(ActiveNowPoints, $"Şu anda {accusative} kullanıyor.");
+
+            // Penceresi yokken kullanıyorsa daha şüpheli (yalnızca masaüstü uygulamaları, durum "false" ise).
+            if (isDesktopApp && _windowChecker?.HasVisibleWindow(record.Ad) == false)
+                card.Add(ScoringWeights.HiddenMicOrCamera,
+                    $"Ekranda görünen bir penceresi yokken {accusative} kullanıyor.");
+        }
 
         if (isDesktopApp)
         {

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Linq;
 
 namespace Gozcu.Scanner
 {
@@ -80,7 +81,11 @@ namespace Gozcu.Scanner
         {
             return GetOpenWindows().Count > 0;
         }
-
+        /// <summary>Verilen süreç numarasına ait görünür bir pencere var mı?</summary>
+        public bool HasVisibleWindow(int processId)
+        {
+            return GetOpenWindows().Any(w => w.ProcessId == processId);
+        }
         public static bool HasVisibleWindow(IntPtr hWnd)
         {
             return IsWindowVisible(hWnd);
