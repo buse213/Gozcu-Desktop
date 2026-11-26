@@ -21,17 +21,17 @@ public static class RiskScorer
 
         var (score, reason) = signature.Status switch
         {
-            SignatureStatus.Valid => (0, "Dijital imza geçerli."),
-            SignatureStatus.NotSigned => (2, "Dosyada dijital imza bulunamadı."),
-            SignatureStatus.Invalid => (4, "Dijital imza geçersiz."),
-            _ => (0, "İmza doğrulanamadı. Dosyanın imzalı olup olmadığı bilinmiyor.")
+            SignatureStatus.Valid => (ScoringWeights.SignatureValid, "Dijital imza geçerli."),
+            SignatureStatus.NotSigned => (ScoringWeights.SignatureNotSigned, "Dosyada dijital imza bulunamadı."),
+            SignatureStatus.Invalid => (ScoringWeights.SignatureInvalid, "Dijital imza geçersiz."),
+            _ => (ScoringWeights.SignatureUnknown, "İmza doğrulanamadı. Dosyanın imzalı olup olmadığı bilinmiyor.")
         };
 
         RiskLevel level = score switch
         {
-            <= 2 => RiskLevel.Low,
-            <= 5 => RiskLevel.Medium,
-            <= 8 => RiskLevel.High,
+            < ScoringWeights.MediumMin => RiskLevel.Low,
+            < ScoringWeights.HighMin => RiskLevel.Medium,
+            < ScoringWeights.CriticalMin => RiskLevel.High,
             _ => RiskLevel.Critical
         };
 

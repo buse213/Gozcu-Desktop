@@ -9,11 +9,11 @@ public sealed class FindingEvaluator
 {
     // Puanlar tek yerde: ayarlamak gerekince burayı değiştiririz.
     // İmza puanları (2 ve 4) RiskScorer'dan gelir.
-    private const int RiskyFolderPoints = 2;
-    private const int ImpostorPoints = 5;
-    private const int StartupPoints = 1;
-    private const int MediaAccessPoints = 1;
-    private const int ActiveNowPoints = 1;
+    private const int RiskyFolderPoints = ScoringWeights.RunsFromUserFolder;
+    private const int ImpostorPoints = ScoringWeights.NameSpoofing;
+    private const int StartupPoints = ScoringWeights.AutoStart;
+    private const int MediaAccessPoints = ScoringWeights.MediaAccessHistory;
+    private const int ActiveNowPoints = ScoringWeights.ActiveNow;
 
     private static readonly string[] RiskyFolders =
         { @"\Temp\", @"\Downloads\", @"\AppData\", @"\ProgramData\", @"\Users\Public\" };
@@ -111,9 +111,9 @@ public sealed class FindingEvaluator
     /// <summary>Puanı risk seviyesine çevirir. RiskScorer'daki eşiklerle aynı olmalı.</summary>
     public static RiskLevel LevelFromScore(int score) => score switch
     {
-        >= 9 => RiskLevel.Critical,
-        >= 6 => RiskLevel.High,
-        >= 3 => RiskLevel.Medium,
+        >= ScoringWeights.CriticalMin => RiskLevel.Critical,
+        >= ScoringWeights.HighMin => RiskLevel.High,
+        >= ScoringWeights.MediumMin => RiskLevel.Medium,
         _ => RiskLevel.Low
     };
 
