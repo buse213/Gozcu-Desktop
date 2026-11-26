@@ -34,6 +34,17 @@ public class FindingEvaluatorTests
     }
 
     [Fact]
+    public void Unsigned_process_on_desktop_is_medium()
+    {
+        var scan = Proc("tool.exe", @"C:\Users\ali\Desktop\tool.exe", SignatureStatus.NotSigned);
+
+        var finding = _evaluator.EvaluateProcess(scan);
+
+        Assert.Equal(RiskLevel.Medium, finding.Level);
+        Assert.Equal(4, finding.Score);                    // imza yok 2 + riskli klasör 2
+    }
+
+    [Fact]
     public void Trusted_signed_process_is_low_and_marked_safe()
     {
         var scan = Proc("explorer.exe", @"C:\Windows\explorer.exe", SignatureStatus.Valid, MsPublisher);

@@ -16,7 +16,7 @@ public sealed class FindingEvaluator
     private const int ActiveNowPoints = ScoringWeights.ActiveNow;
 
     private static readonly string[] RiskyFolders =
-        { @"\Temp\", @"\Downloads\", @"\AppData\", @"\ProgramData\", @"\Users\Public\" };
+        { @"\Temp\", @"\Downloads\", @"\AppData\", @"\Desktop\", @"\ProgramData\", @"\Users\Public\" };
 
     private static readonly string[] SystemProcessNames =
         { "svchost.exe", "lsass.exe", "csrss.exe", "winlogon.exe", "services.exe", "explorer.exe" };
