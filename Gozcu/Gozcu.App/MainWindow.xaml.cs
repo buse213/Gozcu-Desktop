@@ -1,4 +1,5 @@
-﻿using System.Runtime.CompilerServices;
+﻿using Microsoft.EntityFrameworkCore;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -11,7 +12,8 @@ using Gozcu.Scanner.Models;
 namespace Gozcu.App
 {
     public partial class MainWindow : Window
-    {
+            {
+    private readonly Gozcu.Data.QuarantineService _quarantineService;
         private CancellationTokenSource? scanCancellation;
         private DispatcherTimer? elapsedTimer;
         private DateTime scanStartedAt;
@@ -28,6 +30,7 @@ namespace Gozcu.App
         public MainWindow()
         {
             InitializeComponent();
+        var appData = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gozcu"); System.IO.Directory.CreateDirectory(appData); var opts = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<Gozcu.Data.GozcuDbContext>().UseSqlite("Data Source=" + System.IO.Path.Combine(appData, "gozcu.db")).Options; var ctx = new Gozcu.Data.GozcuDbContext(opts); ctx.Database.EnsureCreated(); _quarantineService = new Gozcu.Data.QuarantineService(ctx);
 
             // Açılışta bir kez, sonra belirli aralıklarla tanımları kontrol et (US-018).
             Loaded += (_, _) =>
@@ -385,5 +388,58 @@ namespace Gozcu.App
 
         private static string FormatDuration(TimeSpan t)
             => $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
+        private async void KarantinayaAl_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not FrameworkElement { Tag: not null } element)
+                return;
+
+            dynamic row = element.Tag;
+            string? filePath = row.Path as string;
+            string? processName = row.Name as string;
+            string? reason = row.Reason as string;
+
+            if (string.IsNullOrWhiteSpace(filePath))
+            {
+                MessageBox.Show(this, "Bu bulgu için geçerli bir dosya yolu bulunamadı.", "Karantina", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (_quarantineService.IsProtectedSystemProcess(processName) || _quarantineService.IsProtectedSystemProcess(filePath))
+            {
+                MessageBox.Show(this, "Kritik Windows sistem süreçleri ve dosyaları karantinaya alınamaz.", "Güvenlik Uyarısı", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            var runningProcesses = _quarantineService.FindRunningProcessesForFile(filePath);
+            string processWarning = runningProcesses.Count > 0
+                ? $"\n\nUyarı: Bu dosyayla ilişkili {runningProcesses.Count} çalışan süreç tespit edildi ({string.Join(", ", runningProcesses.Select(p => $"{p.ProcessName} [PID:{p.Id}]").Take(5))}). Devam ederseniz ilgili süreçleri kapatmanız gerekebilir."
+                : string.Empty;
+
+            string message =
+                $"Dosya kalıcı olarak silinmeyecek; yetkileri kısıtlanmış karantina klasörüne taşınacak ve istendiğinde geri yüklenebilecektir.\n\n" +
+                $"Dosya: {filePath}{processWarning}\n\n" +
+                $"Karantinaya almak istiyor musunuz?";
+
+            MessageBoxResult confirm = MessageBox.Show(
+                this,
+                message,
+                "Karantinaya Alma Onayı",
+                MessageBoxButton.YesNo,
+                runningProcesses.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Question);
+
+            if (confirm != MessageBoxResult.Yes)
+                return;
+
+            try
+            {
+                await _quarantineService.QuarantineFileAsync(filePath, processName, reason);
+                MessageBox.Show(this, "Dosya karantina klasörüne taşındı ve kayıt altına alındı.", "Karantina", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, $"Karantina işlemi başarısız oldu: {ex.Message}", "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
     }
 }
+

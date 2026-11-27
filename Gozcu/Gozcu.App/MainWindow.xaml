@@ -83,7 +83,17 @@
                                     </Style>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                        </DataGrid.Columns>
+                        <DataGridTemplateColumn Header="Aksiyon" Width="120">
+  <DataGridTemplateColumn.CellTemplate>
+    <DataTemplate>
+      <Button Content="Karantinaya Al"
+              Click="KarantinayaAl_Click"
+              Tag="{Binding}"
+              Padding="8,4" />
+    </DataTemplate>
+  </DataGridTemplateColumn.CellTemplate>
+</DataGridTemplateColumn>
+</DataGrid.Columns>
                     </DataGrid>
                 </StackPanel>
 
@@ -91,3 +101,4 @@
         </Border>
     </Grid>
 </Window>
+
