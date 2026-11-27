@@ -51,11 +51,9 @@ public sealed class FindingEvaluator
         ProcessInfo process = scan.Process;
         string path = process.Path ?? "";
 
-        if (IsTrusted(scan.Signature))
-            return TrustedFinding(process.Name, path, FindingCategory.Other, scan.Signature.Publisher!);
-
         var card = new ScoreCard();
         AddSignaturePoints(card, process.Name, process.Path, scan.Signature);
+        AddKnownPublisherPoints(card, scan.Signature);
         AddRiskyFolderPoints(card, path);
 
         if (LooksLikeSystemImpostor(process.Name, path))
@@ -69,12 +67,10 @@ public sealed class FindingEvaluator
     {
         StartupItemInfo item = scan.Item;
 
-        if (IsTrusted(scan.Signature))
-            return TrustedFinding(item.Name, item.ExePath, FindingCategory.Persistence, scan.Signature.Publisher!);
-
         var card = new ScoreCard();
         card.Add(StartupPoints, $"Bilgisayar açılınca otomatik başlıyor ({item.LocationType}).");
         AddSignaturePoints(card, item.Name, item.ExePath, scan.Signature);
+        AddKnownPublisherPoints(card, scan.Signature);
 
         // Hem imzasız hem açılışta otomatik başlıyorsa kalıcı yerleşim şüphesi artar.
         if (scan.Signature.Status == SignatureStatus.NotSigned)
@@ -99,9 +95,6 @@ public sealed class FindingEvaluator
             ? (FindingCategory.Camera, "Kamera", "kamerayı")
             : (FindingCategory.Audio, "Mikrofon", "mikrofonu");
 
-        if (IsTrusted(scan.Signature))
-            return TrustedFinding(name, path, category, scan.Signature.Publisher!);
-
         var card = new ScoreCard();
         card.Add(MediaAccessPoints, $"{noun} erişim kaydı var.");
 
@@ -118,6 +111,7 @@ public sealed class FindingEvaluator
         if (isDesktopApp)
         {
             AddSignaturePoints(card, name, record.Ad, scan.Signature);
+            AddKnownPublisherPoints(card, scan.Signature);
             AddRiskyFolderPoints(card, record.Ad);
         }
 
@@ -171,6 +165,20 @@ public sealed class FindingEvaluator
         };
     }
 
+    /// <summary>
+    /// Tanınan yayıncı ve geçerli imza: puanı düşürür (kart: -3). Puan bir kenara çekilmez,
+    /// diğer kurallar da uygulanır; sonuç Düşük kalırsa Build "muhtemelen güvenli" notunu ekler.
+    /// </summary>
+    private void AddKnownPublisherPoints(ScoreCard card, SignatureResult signature)
+    {
+        if (!IsTrusted(signature))
+            return;
+
+        card.Add(ScoringWeights.TrustedPublisherValidSig,
+            $"İmzalı ve tanınan bir yayıncıya ({signature.Publisher}) ait.");
+        card.KnownPublisher = true;
+    }
+
     /// <summary>İmza puanını yeniden hesaplamak yerine RiskScorer'a soruyoruz.</summary>
     private static void AddSignaturePoints(ScoreCard card, string name, string? path, SignatureResult signature)
     {
@@ -203,27 +211,18 @@ public sealed class FindingEvaluator
         return string.IsNullOrEmpty(fileName) ? path : fileName;
     }
 
-    private static Finding TrustedFinding(string name, string path, FindingCategory category, string publisher) =>
-        new()
-        {
-            Name = name,
-            Path = path,
-            Category = category,
-            Level = RiskLevel.Low,
-            Score = 0,
-            Reason = $"İmzalı ve güvenilir yayıncıya ({publisher}) ait; muhtemelen güvenli.",
-            RecommendedAction = ActionFor(RiskLevel.Low)
-        };
-
     private static Finding Build(string name, string path, FindingCategory category, ScoreCard card)
     {
-        var level = LevelFromScore(card.Score);
+        int score = Math.Max(0, card.Score);   // yayıncı indirimi puanı eksiye düşürmesin
+        var level = LevelFromScore(score);
 
         string reason = card.Reasons.Count == 0
             ? "Şüpheli bir belirti bulunmadı; muhtemelen güvenli."
             : string.Join(" ", card.Reasons);
 
-        if (level == RiskLevel.Low && card.Reasons.Count > 0)
+        if (level == RiskLevel.Low && card.KnownPublisher)
+            reason += " Bu yüzden muhtemelen güvenli.";
+        else if (level == RiskLevel.Low && card.Reasons.Count > 0)
             reason += " Tek başına şüpheli sayılmaz.";
 
         return new Finding
@@ -232,7 +231,7 @@ public sealed class FindingEvaluator
             Path = path,
             Category = category,
             Level = level,
-            Score = card.Score,
+            Score = score,
             Reason = reason,
             RecommendedAction = ActionFor(level)
         };
@@ -250,6 +249,7 @@ public sealed class FindingEvaluator
     {
         public int Score { get; private set; }
         public List<string> Reasons { get; } = new();
+        public bool KnownPublisher { get; set; }
 
         public void Add(int points, string reason)
         {

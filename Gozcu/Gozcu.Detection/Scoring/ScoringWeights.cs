@@ -12,12 +12,12 @@ public static class ScoringWeights
     public const int SignatureInvalid = 4;
     public const int SignatureUnknown = 0;   // "doğrulanamadı, imzasız demek değil"
 
-    // --- Konum ve davranış kuralları (GOZ-30) ---
+    // --- Konum ve davranış kuralları (GOZ-30, karttaki değerler) ---
     public const int RunsFromUserFolder = 2;        // AppData, Masaüstü, Temp altından çalışıyor
-    public const int NameSpoofing = 5;              // TODO GOZ-30: kart 4 diyor, mevcut test ve kod 5; prototipe göre netleştirilecek
-    public const int UnsignedAutoStart = 2;         // İmzasız ve açılışta otomatik başlıyor (Adım 3)
-    public const int HiddenMicOrCamera = 4;         // Penceresi yokken mikrofon/kamera (Adım 3)
-    public const int TrustedPublisherValidSig = -3; // Tanınan yayıncı + geçerli imza (Adım 4)
+    public const int NameSpoofing = 4;              // Sistem süreci adı ama Windows klasörü dışında (ad taklidi)
+    public const int UnsignedAutoStart = 2;         // İmzasız ve açılışta otomatik başlıyor
+    public const int HiddenMicOrCamera = 4;         // Penceresi yokken mikrofon/kamera kullanıyor
+    public const int TrustedPublisherValidSig = -3; // Tanınan yayıncı ve geçerli imza
 
     // --- Mevcut kodda zaten olan puanlar ---
     public const int AutoStart = 1;                 // Açılışta otomatik başlıyor

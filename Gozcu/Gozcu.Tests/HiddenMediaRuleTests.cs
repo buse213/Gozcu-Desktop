@@ -78,15 +78,17 @@ public class HiddenMediaRuleTests
     }
 
     [Fact]
-    public void Trusted_meeting_app_without_window_is_still_low_and_marked_safe()
+    public void Trusted_meeting_app_without_window_gets_both_rules()
     {
-        // Güvenilir yayıncı + geçerli imza, pencere olmasa bile yanlış alarm üretmemeli.
+        // Kart: penceresiz +4, tanınan yayıncı -3. İkisi birlikte uygulanır: 1 + 1 + 4 - 3 = 3 (Orta).
         var scan = Media(CihazTuru.Mikrofon, UygulamaTuru.Masaustu,
             @"C:\Program Files\Zoom\zoom.exe", SignatureStatus.Valid, Zoom, activeNow: true);
 
         var finding = EvaluatorWith(false).EvaluateMediaAccess(scan);
 
-        Assert.Equal(RiskLevel.Low, finding.Level);
-        Assert.Contains("muhtemelen güvenli", finding.Reason);
+        Assert.Equal(3, finding.Score);
+        Assert.Equal(RiskLevel.Medium, finding.Level);
+        Assert.Contains("penceresi yokken", finding.Reason);
+        Assert.Contains("tanınan bir yayıncıya", finding.Reason);
     }
 }
