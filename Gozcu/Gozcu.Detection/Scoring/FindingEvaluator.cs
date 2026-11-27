@@ -7,22 +7,23 @@ namespace Gozcu.Detection;
 /// <summary>Tarayıcıdan gelen tek bir kaydı puanlayıp Finding'e çevirir.</summary>
 public sealed class FindingEvaluator
 {
-    // Puanlar tek yerde: ayarlamak gerekince burayı değiştiririz.
-    // İmza puanları (2 ve 4) RiskScorer'dan gelir.
-    private const int RiskyFolderPoints = 2;
-    private const int ImpostorPoints = 5;
-    private const int StartupPoints = 1;
-    private const int MediaAccessPoints = 1;
-    private const int ActiveNowPoints = 1;
+    // Puanlar ScoringWeights.cs dosyasında (tek yer). Burada sadece kısa adlar var.
+    // İmza puanları da ScoringWeights'ten, RiskScorer üzerinden gelir.
+    private const int RiskyFolderPoints = ScoringWeights.RunsFromUserFolder;
+    private const int ImpostorPoints = ScoringWeights.NameSpoofing;
+    private const int StartupPoints = ScoringWeights.AutoStart;
+    private const int MediaAccessPoints = ScoringWeights.MediaAccessHistory;
+    private const int ActiveNowPoints = ScoringWeights.ActiveNow;
 
     private static readonly string[] RiskyFolders =
-        { @"\Temp\", @"\Downloads\", @"\AppData\", @"\ProgramData\", @"\Users\Public\" };
+        { @"\Temp\", @"\Downloads\", @"\AppData\", @"\Desktop\", @"\ProgramData\", @"\Users\Public\" };
 
     private static readonly string[] SystemProcessNames =
         { "svchost.exe", "lsass.exe", "csrss.exe", "winlogon.exe", "services.exe", "explorer.exe" };
 
     private readonly HashSet<string> _trustedPublishers;
     private readonly HashSet<string> _userTrustedHashes;
+    private readonly IWindowChecker? _windowChecker;
 
     /// <param name="trustedPublishers">
     /// Ek güvenilir yayıncı adları. KnownTrustedPublishers listesi her zaman geçerlidir (GOZ-16),
@@ -33,8 +34,10 @@ public sealed class FindingEvaluator
     /// </param>
     public FindingEvaluator(
         IEnumerable<string>? trustedPublishers = null,
-        IEnumerable<string>? userTrustedHashes = null)
+        IEnumerable<string>? userTrustedHashes = null,
+        IWindowChecker? windowChecker = null)
     {
+        _windowChecker = windowChecker;
         _trustedPublishers = new HashSet<string>(
             trustedPublishers ?? Array.Empty<string>(),
             StringComparer.OrdinalIgnoreCase);
@@ -48,11 +51,9 @@ public sealed class FindingEvaluator
         ProcessInfo process = scan.Process;
         string path = process.Path ?? "";
 
-        if (IsTrusted(scan.Signature))
-            return TrustedFinding(process.Name, path, FindingCategory.Other, scan.Signature.Publisher!);
-
         var card = new ScoreCard();
         AddSignaturePoints(card, process.Name, process.Path, scan.Signature);
+        AddKnownPublisherPoints(card, scan.Signature);
         AddRiskyFolderPoints(card, path);
 
         if (LooksLikeSystemImpostor(process.Name, path))
@@ -66,12 +67,16 @@ public sealed class FindingEvaluator
     {
         StartupItemInfo item = scan.Item;
 
-        if (IsTrusted(scan.Signature))
-            return TrustedFinding(item.Name, item.ExePath, FindingCategory.Persistence, scan.Signature.Publisher!);
-
         var card = new ScoreCard();
         card.Add(StartupPoints, $"Bilgisayar açılınca otomatik başlıyor ({item.LocationType}).");
         AddSignaturePoints(card, item.Name, item.ExePath, scan.Signature);
+        AddKnownPublisherPoints(card, scan.Signature);
+
+        // Hem imzasız hem açılışta otomatik başlıyorsa kalıcı yerleşim şüphesi artar.
+        if (scan.Signature.Status == SignatureStatus.NotSigned)
+            card.Add(ScoringWeights.UnsignedAutoStart,
+                "İmzasız bir program olduğu halde bilgisayar açılınca otomatik başlıyor.");
+
         AddRiskyFolderPoints(card, item.ExePath);
 
         return ApplyUserTrust(Build(item.Name, item.ExePath, FindingCategory.Persistence, card));
@@ -90,18 +95,23 @@ public sealed class FindingEvaluator
             ? (FindingCategory.Camera, "Kamera", "kamerayı")
             : (FindingCategory.Audio, "Mikrofon", "mikrofonu");
 
-        if (IsTrusted(scan.Signature))
-            return TrustedFinding(name, path, category, scan.Signature.Publisher!);
-
         var card = new ScoreCard();
         card.Add(MediaAccessPoints, $"{noun} erişim kaydı var.");
 
         if (record.SuAnAktif)
+        {
             card.Add(ActiveNowPoints, $"Şu anda {accusative} kullanıyor.");
+
+            // Penceresi yokken kullanıyorsa daha şüpheli (yalnızca masaüstü uygulamaları, durum "false" ise).
+            if (isDesktopApp && _windowChecker?.HasVisibleWindow(record.Ad) == false)
+                card.Add(ScoringWeights.HiddenMicOrCamera,
+                    $"Ekranda görünen bir penceresi yokken {accusative} kullanıyor.");
+        }
 
         if (isDesktopApp)
         {
             AddSignaturePoints(card, name, record.Ad, scan.Signature);
+            AddKnownPublisherPoints(card, scan.Signature);
             AddRiskyFolderPoints(card, record.Ad);
         }
 
@@ -111,9 +121,9 @@ public sealed class FindingEvaluator
     /// <summary>Puanı risk seviyesine çevirir. RiskScorer'daki eşiklerle aynı olmalı.</summary>
     public static RiskLevel LevelFromScore(int score) => score switch
     {
-        >= 9 => RiskLevel.Critical,
-        >= 6 => RiskLevel.High,
-        >= 3 => RiskLevel.Medium,
+        >= ScoringWeights.CriticalMin => RiskLevel.Critical,
+        >= ScoringWeights.HighMin => RiskLevel.High,
+        >= ScoringWeights.MediumMin => RiskLevel.Medium,
         _ => RiskLevel.Low
     };
 
@@ -155,6 +165,20 @@ public sealed class FindingEvaluator
         };
     }
 
+    /// <summary>
+    /// Tanınan yayıncı ve geçerli imza: puanı düşürür (kart: -3). Puan bir kenara çekilmez,
+    /// diğer kurallar da uygulanır; sonuç Düşük kalırsa Build "muhtemelen güvenli" notunu ekler.
+    /// </summary>
+    private void AddKnownPublisherPoints(ScoreCard card, SignatureResult signature)
+    {
+        if (!IsTrusted(signature))
+            return;
+
+        card.Add(ScoringWeights.TrustedPublisherValidSig,
+            $"İmzalı ve tanınan bir yayıncıya ({signature.Publisher}) ait.");
+        card.KnownPublisher = true;
+    }
+
     /// <summary>İmza puanını yeniden hesaplamak yerine RiskScorer'a soruyoruz.</summary>
     private static void AddSignaturePoints(ScoreCard card, string name, string? path, SignatureResult signature)
     {
@@ -187,27 +211,18 @@ public sealed class FindingEvaluator
         return string.IsNullOrEmpty(fileName) ? path : fileName;
     }
 
-    private static Finding TrustedFinding(string name, string path, FindingCategory category, string publisher) =>
-        new()
-        {
-            Name = name,
-            Path = path,
-            Category = category,
-            Level = RiskLevel.Low,
-            Score = 0,
-            Reason = $"İmzalı ve güvenilir yayıncıya ({publisher}) ait; muhtemelen güvenli.",
-            RecommendedAction = ActionFor(RiskLevel.Low)
-        };
-
     private static Finding Build(string name, string path, FindingCategory category, ScoreCard card)
     {
-        var level = LevelFromScore(card.Score);
+        int score = Math.Max(0, card.Score);   // yayıncı indirimi puanı eksiye düşürmesin
+        var level = LevelFromScore(score);
 
         string reason = card.Reasons.Count == 0
             ? "Şüpheli bir belirti bulunmadı; muhtemelen güvenli."
             : string.Join(" ", card.Reasons);
 
-        if (level == RiskLevel.Low && card.Reasons.Count > 0)
+        if (level == RiskLevel.Low && card.KnownPublisher)
+            reason += " Bu yüzden muhtemelen güvenli.";
+        else if (level == RiskLevel.Low && card.Reasons.Count > 0)
             reason += " Tek başına şüpheli sayılmaz.";
 
         return new Finding
@@ -216,7 +231,7 @@ public sealed class FindingEvaluator
             Path = path,
             Category = category,
             Level = level,
-            Score = card.Score,
+            Score = score,
             Reason = reason,
             RecommendedAction = ActionFor(level)
         };
@@ -234,6 +249,7 @@ public sealed class FindingEvaluator
     {
         public int Score { get; private set; }
         public List<string> Reasons { get; } = new();
+        public bool KnownPublisher { get; set; }
 
         public void Add(int points, string reason)
         {
