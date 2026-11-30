@@ -1,6 +1,7 @@
 ﻿using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
+using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Gozcu.Detection;
@@ -312,10 +313,16 @@ namespace Gozcu.App
             SummaryPanel.Visibility = Visibility.Visible;
 
             var (resultText, resultColor) = ResultStyle(report.Result);
+
+            // İptal edilen taramada bulgu yoksa "Temiz" demek yanıltıcı olur: tarama tamamlanmadı.
+            if (report.WasCancelled && report.Result == OverallResult.Clean)
+                (resultText, resultColor) = ("Tarama yarıda kesildi", "#64748B");
+
             SummaryResultText.Text = resultText;
             SummaryResultText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(resultColor));
 
             string detail =
+                $"Tarih: {report.StartedAt.LocalDateTime:dd.MM.yyyy HH:mm} · " +
                 $"Tür: {(report.ScanType == ScanType.Full ? "Tam" : "Hızlı")} · " +
                 $"Süre: {FormatDuration(ActiveDuration(report))} · " +
                 $"İncelenen: {report.ReviewedCount} · Temiz: {report.CleanCount} · Bulgu: {report.Findings.Count} · " +
@@ -331,11 +338,27 @@ namespace Gozcu.App
                 notes.Add("Sınırlı tarama: yönetici izni olmadan bazı sistem süreçleri okunamadı.");
             SummaryNoteText.Text = string.Join(" ", notes);
 
+            // GOZ-15: Bulgu yoksa boş tablo yerine açık bir mesaj göster.
+            bool noFindings = report.Findings.Count == 0;
+            NoFindingsText.Text = report.WasCancelled
+                ? "Tarama iptal edildi; o ana kadar incelenenlerde izleme yazılımı bulunamadı."
+                : "Tarama tamamlandı, izleme yazılımı bulunamadı.";
+            NoFindingsText.Visibility = noFindings ? Visibility.Visible : Visibility.Collapsed;
+            FindingsGrid.Visibility = noFindings ? Visibility.Collapsed : Visibility.Visible;
+
             // Tabloda Türkçe görünsün diye her bulguyu ekran satırına çeviriyoruz.
+            // Sıra: kategori (Klavye, Ses, Kamera, Ekran kaydı, Kalıcı yerleşim, Diğer), her grupta en riskli üstte.
             // ObservableCollection: Yoksay / Güvenilir / Karantina sonrası satır tablodan kalkabilsin.
-            findingRows = new ObservableCollection<FindingRow>(report.Findings.Select(f =>
-                new FindingRow(LevelText(f.Level), f.Name, CategoryText(f.Category), f.Path, f.Reason)));
-            FindingsGrid.ItemsSource = findingRows;
+            findingRows = new ObservableCollection<FindingRow>(report.Findings
+                .OrderBy(f => f.Category)
+                .ThenByDescending(f => f.Level)
+                .Select(f => new FindingRow(LevelText(f.Level), f.Name, CategoryText(f.Category),
+                                            f.Path, f.Reason, f.RecommendedAction)));
+
+            // GOZ-15: Kategorilere göre grupla. Görünüm koleksiyona bağlı: satır silinince grup da güncellenir.
+            var view = new ListCollectionView(findingRows);
+            view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FindingRow.Category)));
+            FindingsGrid.ItemsSource = view;
 
             ScanStatus.Text = $"Son tarama: {report.StartedAt:g} · {resultText}";
         }
@@ -402,7 +425,8 @@ namespace Gozcu.App
         // ---------- GOZ-17: bulgu aksiyonları (US-013) ----------
 
         /// <summary>Özet tablosundaki bir satır. Anonim tip yerine kayıt: aksiyon düğmeleri satırı güvenle okuyabilsin.</summary>
-        public sealed record FindingRow(string Level, string Name, string Category, string Path, string Reason);
+        public sealed record FindingRow(string Level, string Name, string Category, string Path, string Reason,
+                                        string RecommendedAction);
 
         /// <summary>Karantina ekranındaki bir satır.</summary>
         public sealed record QuarantineRow(int Id, string OriginalPath, string Date, string Reason);

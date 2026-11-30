@@ -1,7 +1,7 @@
 ﻿<Window x:Class="Gozcu.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Gözcü - Casus Yazılım Tarayıcı" Height="500" Width="1140" MinHeight="420" MinWidth="600"
+        Title="Gözcü - Casus Yazılım Tarayıcı" Height="640" Width="1140" MinHeight="420" MinWidth="600"
         WindowStartupLocation="CenterScreen" Background="#F1F5F9"
         FontFamily="Segoe UI, Tahoma, sans-serif">
     <Grid>
@@ -65,12 +65,27 @@
                                Foreground="#B45309" Margin="0,6,0,0"/>
                     <Button Content="Ana ekrana dön" Click="AnaEkranaDon_Click"
                             Style="{StaticResource ModernButtonStyle}" Width="180" Height="40" Margin="0,12,0,0"/>
+                    <!-- GOZ-15: bulgu yokken tablo yerine bu mesaj görünür -->
+                    <TextBlock x:Name="NoFindingsText" Visibility="Collapsed" FontSize="15" Foreground="#16A34A"
+                               HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,18,0,0"/>
                     <DataGrid x:Name="FindingsGrid" AutoGenerateColumns="False" IsReadOnly="True"
-                              CanUserAddRows="False" HeadersVisibility="Column" MaxHeight="240" Margin="0,12,0,0">
+                              CanUserAddRows="False" HeadersVisibility="Column" MaxHeight="300" Margin="0,12,0,0">
+                        <!-- GOZ-15: kategori başlıkları (ör. "Kamera (2)") -->
+                        <DataGrid.GroupStyle>
+                            <GroupStyle>
+                                <GroupStyle.HeaderTemplate>
+                                    <DataTemplate>
+                                        <TextBlock FontWeight="SemiBold" Foreground="#1E293B" Margin="4,10,0,4">
+                                            <Run Text="{Binding Name, Mode=OneWay}"/>
+                                            <Run Text="("/><Run Text="{Binding ItemCount, Mode=OneWay}"/><Run Text=")"/>
+                                        </TextBlock>
+                                    </DataTemplate>
+                                </GroupStyle.HeaderTemplate>
+                            </GroupStyle>
+                        </DataGrid.GroupStyle>
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Seviye" Binding="{Binding Level}" Width="70"/>
                             <DataGridTextColumn Header="Ad" Binding="{Binding Name}" Width="*"/>
-                            <DataGridTextColumn Header="Kategori" Binding="{Binding Category}" Width="110"/>
                             <DataGridTextColumn Header="Yol" Binding="{Binding Path}" Width="2*">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock">
@@ -80,6 +95,13 @@
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
                             <DataGridTextColumn Header="Gerekçe" Binding="{Binding Reason}" Width="3*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Önerilen aksiyon" Binding="{Binding RecommendedAction}" Width="2*">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock">
                                         <Setter Property="TextWrapping" Value="Wrap"/>
