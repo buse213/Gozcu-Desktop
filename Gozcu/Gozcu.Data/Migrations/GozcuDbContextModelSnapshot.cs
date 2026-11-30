@@ -56,6 +56,40 @@ namespace Gozcu.Data.Migrations
                     b.ToTable("DefinitionSets");
                 });
 
+            modelBuilder.Entity("Gozcu.Data.Entities.QuarantineItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("FileHash")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OriginalPath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProcessName")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("QuarantinePath")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("QuarantinedAtUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FileHash");
+
+                    b.ToTable("QuarantineItems");
+                });
+
             modelBuilder.Entity("Gozcu.Data.Entities.TrustedItem", b =>
                 {
                     b.Property<int>("Id")

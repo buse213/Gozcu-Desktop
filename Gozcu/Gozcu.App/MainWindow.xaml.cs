@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Media;
@@ -12,8 +12,7 @@ using Gozcu.Scanner.Models;
 namespace Gozcu.App
 {
     public partial class MainWindow : Window
-            {
-    private readonly Gozcu.Data.QuarantineService _quarantineService;
+    {
         private CancellationTokenSource? scanCancellation;
         private DispatcherTimer? elapsedTimer;
         private DateTime scanStartedAt;
@@ -30,7 +29,6 @@ namespace Gozcu.App
         public MainWindow()
         {
             InitializeComponent();
-        var appData = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Gozcu"); System.IO.Directory.CreateDirectory(appData); var opts = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<Gozcu.Data.GozcuDbContext>().UseSqlite("Data Source=" + System.IO.Path.Combine(appData, "gozcu.db")).Options; var ctx = new Gozcu.Data.GozcuDbContext(opts); ctx.Database.EnsureCreated(); _quarantineService = new Gozcu.Data.QuarantineService(ctx);
 
             // Açılışta bir kez, sonra belirli aralıklarla tanımları kontrol et (US-018).
             Loaded += (_, _) =>
@@ -52,6 +50,10 @@ namespace Gozcu.App
             {
                 DefinitionUpdateResult result = await Task.Run(async () =>
                 {
+                    // Veritabanı ve migration'lar hazır olsun (karantina ve güvenilir liste tabloları dahil).
+                    // Zaten güncelse hiçbir şey yapmaz.
+                    Gozcu.Data.DatabaseInitializer.Initialize();
+
                     using var db = Gozcu.Data.DatabaseInitializer.Create();
                     var updater = new DefinitionUpdater(
                        new LocalFileDefinitionSource(
@@ -113,6 +115,16 @@ namespace Gozcu.App
 
         internal async Task StartScanAsync()
         {
+            // GOZ-20: Zamanlanmış tarama şu an çalışıyorsa ikinci tarama başlatma.
+            using var scanLock = ScanLock.TryAcquire();
+            if (scanLock is null)
+            {
+                MessageBox.Show(this,
+                    "Şu anda zamanlanmış bir tarama çalışıyor. Bitince tekrar deneyin.",
+                    "Gözcü", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
             using var cancellation = new CancellationTokenSource();
             scanCancellation = cancellation;
             ScanButton.IsEnabled = false;
@@ -203,8 +215,9 @@ namespace Gozcu.App
         }
 
         // Scanner tipleri yalnızca try içinde yüklensin diye ayrı ve NoInlining.
+        // internal: zamanlanmış tarama (BackgroundScanRunner, GOZ-20) da aynı ayarlarla tarasın.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static QuickScanner CreateQuickScanner(bool limited, string definitionVersion)
+        internal static QuickScanner CreateQuickScanner(bool limited, string definitionVersion)
         {
             return new QuickScanner(
                 new ScannerProcessSource(),
@@ -272,6 +285,7 @@ namespace Gozcu.App
         {
             ScanningPanel.Visibility = Visibility.Collapsed;
             SummaryPanel.Visibility = Visibility.Collapsed;
+            QuarantinePanel.Visibility = Visibility.Collapsed;
             HomePanel.Visibility = Visibility.Visible;
         }
 
@@ -279,6 +293,7 @@ namespace Gozcu.App
         {
             HomePanel.Visibility = Visibility.Collapsed;
             SummaryPanel.Visibility = Visibility.Collapsed;
+            QuarantinePanel.Visibility = Visibility.Collapsed;
             ScanningPanel.Visibility = Visibility.Visible;
 
             ScanTitle.Text = title;
@@ -317,14 +332,10 @@ namespace Gozcu.App
             SummaryNoteText.Text = string.Join(" ", notes);
 
             // Tabloda Türkçe görünsün diye her bulguyu ekran satırına çeviriyoruz.
-            FindingsGrid.ItemsSource = report.Findings.Select(f => new
-            {
-                Level = LevelText(f.Level),
-                f.Name,
-                Category = CategoryText(f.Category),
-                f.Path,
-                f.Reason
-            }).ToList();
+            // ObservableCollection: Yoksay / Güvenilir / Karantina sonrası satır tablodan kalkabilsin.
+            findingRows = new ObservableCollection<FindingRow>(report.Findings.Select(f =>
+                new FindingRow(LevelText(f.Level), f.Name, CategoryText(f.Category), f.Path, f.Reason)));
+            FindingsGrid.ItemsSource = findingRows;
 
             ScanStatus.Text = $"Son tarama: {report.StartedAt:g} · {resultText}";
         }
@@ -388,58 +399,215 @@ namespace Gozcu.App
 
         private static string FormatDuration(TimeSpan t)
             => $"{(int)t.TotalMinutes:00}:{t.Seconds:00}";
-        private async void KarantinayaAl_Click(object sender, RoutedEventArgs e)
+        // ---------- GOZ-17: bulgu aksiyonları (US-013) ----------
+
+        /// <summary>Özet tablosundaki bir satır. Anonim tip yerine kayıt: aksiyon düğmeleri satırı güvenle okuyabilsin.</summary>
+        public sealed record FindingRow(string Level, string Name, string Category, string Path, string Reason);
+
+        /// <summary>Karantina ekranındaki bir satır.</summary>
+        public sealed record QuarantineRow(int Id, string OriginalPath, string Date, string Reason);
+
+        private ObservableCollection<FindingRow> findingRows = new();
+
+        private static FindingRow? RowOf(object sender) =>
+            (sender as FrameworkElement)?.Tag as FindingRow;
+
+        /// <summary>Yoksay: bulgu bu taramanın sonuçlarından kaldırılır, kalıcı bir şey değişmez.</summary>
+        private void Yoksay_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not FrameworkElement { Tag: not null } element)
+            if (RowOf(sender) is { } row)
+                findingRows.Remove(row);
+        }
+
+        /// <summary>Güvenilir İşaretle: dosyanın özeti güvenilir listeye eklenir, sonraki taramalarda uyarı vermez (GOZ-16).</summary>
+        private async void GuvenilirIsaretle_Click(object sender, RoutedEventArgs e)
+        {
+            if (RowOf(sender) is not { } row)
                 return;
 
-            dynamic row = element.Tag;
-            string? filePath = row.Path as string;
-            string? processName = row.Name as string;
-            string? reason = row.Reason as string;
-
-            if (string.IsNullOrWhiteSpace(filePath))
+            if (!System.IO.File.Exists(row.Path))
             {
-                MessageBox.Show(this, "Bu bulgu için geçerli bir dosya yolu bulunamadı.", "Karantina", MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, "Bu bulgu bir dosyaya ait değil ya da dosya artık yok.", "Güvenilir İşaretle",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
-            if (_quarantineService.IsProtectedSystemProcess(processName) || _quarantineService.IsProtectedSystemProcess(filePath))
-            {
-                MessageBox.Show(this, "Kritik Windows sistem süreçleri ve dosyaları karantinaya alınamaz.", "Güvenlik Uyarısı", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-
-            var runningProcesses = _quarantineService.FindRunningProcessesForFile(filePath);
-            string processWarning = runningProcesses.Count > 0
-                ? $"\n\nUyarı: Bu dosyayla ilişkili {runningProcesses.Count} çalışan süreç tespit edildi ({string.Join(", ", runningProcesses.Select(p => $"{p.ProcessName} [PID:{p.Id}]").Take(5))}). Devam ederseniz ilgili süreçleri kapatmanız gerekebilir."
-                : string.Empty;
-
-            string message =
-                $"Dosya kalıcı olarak silinmeyecek; yetkileri kısıtlanmış karantina klasörüne taşınacak ve istendiğinde geri yüklenebilecektir.\n\n" +
-                $"Dosya: {filePath}{processWarning}\n\n" +
-                $"Karantinaya almak istiyor musunuz?";
-
-            MessageBoxResult confirm = MessageBox.Show(
-                this,
-                message,
-                "Karantinaya Alma Onayı",
-                MessageBoxButton.YesNo,
-                runningProcesses.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Question);
-
+            var confirm = MessageBox.Show(this,
+                $"{row.Name} güvenilir olarak işaretlenecek ve sonraki taramalarda uyarı vermeyecek.\n\n" +
+                "Dosya ileride değişirse (ör. yerine başka bir program konursa) bu işaret geçersiz olur.\n\n" +
+                "Bu programı tanıyor ve güveniyor musunuz?",
+                "Güvenilir İşaretle", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
             if (confirm != MessageBoxResult.Yes)
                 return;
 
             try
             {
-                await _quarantineService.QuarantineFileAsync(filePath, processName, reason);
-                MessageBox.Show(this, "Dosya karantina klasörüne taşındı ve kayıt altına alındı.", "Karantina", MessageBoxButton.OK, MessageBoxImage.Information);
+                await Task.Run(async () =>
+                {
+                    string hash = FileHash.TryComputeSha256(row.Path)
+                        ?? throw new InvalidOperationException("Dosya okunamadı.");
+                    using var db = Gozcu.Data.DatabaseInitializer.Create();
+                    await new Gozcu.Data.TrustStore(db).MarkAsTrustedAsync(
+                        new Gozcu.Detection.Models.TrustedEntry(row.Path, hash, "", DateTime.UtcNow));
+                });
+                findingRows.Remove(row);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, $"Karantina işlemi başarısız oldu: {ex.Message}", "Hata", MessageBoxButton.OK, MessageBoxImage.Error);
+                AppLog.Write("Güvenilir işaretlenemedi: " + ex);
+                MessageBox.Show(this, "Güvenilir olarak işaretlenemedi: " + ex.Message, "Hata",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
+
+        /// <summary>Karantinaya Al: önce olası etki anlatılır ve onay alınır; çalışan süreç varsa ayrıca sorulur.</summary>
+        private async void KarantinayaAl_Click(object sender, RoutedEventArgs e)
+        {
+            if (RowOf(sender) is not { } row)
+                return;
+
+            if (!System.IO.File.Exists(row.Path))
+            {
+                MessageBox.Show(this, "Bu bulgu bir dosyaya ait değil ya da dosya artık yok.", "Karantina",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            if (Gozcu.Data.QuarantineService.IsProtectedSystemFile(row.Path))
+            {
+                MessageBox.Show(this, "Windows klasöründeki sistem dosyaları karantinaya alınamaz.", "Karantina",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            try
+            {
+                await definitionUpdateTask;   // veritabanı hazırlığı bitsin
+
+                using var db = Gozcu.Data.DatabaseInitializer.Create();
+                var service = new Gozcu.Data.QuarantineService(db);
+
+                var running = service.FindRunningProcessesForFile(row.Path);
+                string runningText = running.Count == 0
+                    ? ""
+                    : $"\n\nBu program şu anda çalışıyor ({string.Join(", ", running.Take(5).Select(p => $"{p.Name} [PID {p.Id}]"))}). " +
+                      "Devam ederseniz önce KAPATILACAK; kaydedilmemiş verileri varsa kaybolabilir.";
+
+                var confirm = MessageBox.Show(this,
+                    $"Dosya: {row.Path}\n\n" +
+                    "Olası etkisi:\n" +
+                    "• Dosya silinmez, korumalı karantina klasörüne taşınır.\n" +
+                    "• Bu program artık çalışmaz; ona bağlı başka programlar da düzgün çalışmayabilir.\n" +
+                    "• Bilgisayar açılışında başlıyorsa, açılışta hata mesajı görebilirsiniz.\n" +
+                    "• İstediğiniz zaman ana ekrandaki \"Karantina\" bölümünden geri yükleyebilirsiniz." +
+                    runningText +
+                    "\n\nKarantinaya almak istiyor musunuz?",
+                    "Karantinaya Alma Onayı", MessageBoxButton.YesNo,
+                    running.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No);
+                if (confirm != MessageBoxResult.Yes)
+                    return;
+
+                // Süreç kapatma birkaç saniye sürebilir: pencere donmasın.
+                await Task.Run(() => service.QuarantineFileAsync(
+                    row.Path, row.Name, row.Reason, stopRunningProcesses: running.Count > 0));
+
+                findingRows.Remove(row);
+                MessageBox.Show(this, "Dosya karantinaya alındı. Ana ekrandaki \"Karantina\" bölümünden geri yükleyebilirsiniz.",
+                    "Karantina", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Karantina başarısız: " + ex);
+                MessageBox.Show(this, "Karantina işlemi başarısız oldu: " + ex.Message, "Hata",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        // ---------- GOZ-17: karantina ekranı ve geri yükleme ----------
+
+        private async void KarantinaEkrani_Click(object sender, RoutedEventArgs e)
+        {
+            HomePanel.Visibility = Visibility.Collapsed;
+            SummaryPanel.Visibility = Visibility.Collapsed;
+            ScanningPanel.Visibility = Visibility.Collapsed;
+            QuarantinePanel.Visibility = Visibility.Visible;
+            await LoadQuarantineAsync();
+        }
+
+        private async Task LoadQuarantineAsync()
+        {
+            try
+            {
+                await definitionUpdateTask;
+                var items = await Task.Run(async () =>
+                {
+                    using var db = Gozcu.Data.DatabaseInitializer.Create();
+                    return await new Gozcu.Data.QuarantineService(db).GetAllAsync();
+                });
+
+                QuarantineGrid.ItemsSource = items
+                    .Select(i => new QuarantineRow(i.Id, i.OriginalPath, i.QuarantinedAtUtc.ToLocalTime().ToString("g"), i.Reason ?? ""))
+                    .ToList();
+                QuarantineEmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Karantina listesi okunamadı: " + ex);
+                MessageBox.Show(this, "Karantina listesi okunamadı: " + ex.Message, "Hata",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void GeriYukle_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is not QuarantineRow row)
+                return;
+
+            var confirm = MessageBox.Show(this,
+                $"Dosya özgün yerine geri yüklenecek:\n{row.OriginalPath}\n\nDevam edilsin mi?",
+                "Geri Yükle", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+            if (confirm != MessageBoxResult.Yes)
+                return;
+
+            try
+            {
+                var result = await RestoreAsync(row.Id, overwrite: false);
+
+                if (result == Gozcu.Data.RestoreResult.TargetExists)
+                {
+                    var overwrite = MessageBox.Show(this,
+                        "Özgün yolda şu anda başka bir dosya var. Üzerine yazılsın mı?",
+                        "Geri Yükle", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    if (overwrite != MessageBoxResult.Yes)
+                        return;
+                    result = await RestoreAsync(row.Id, overwrite: true);
+                }
+
+                string message = result switch
+                {
+                    Gozcu.Data.RestoreResult.Restored => "Dosya özgün yerine geri yüklendi.",
+                    Gozcu.Data.RestoreResult.HashMismatch => "Karantinadaki dosya değiştirilmiş görünüyor, güvenlik için geri yüklenmedi.",
+                    Gozcu.Data.RestoreResult.NotFound => "Karantinadaki dosya bulunamadı.",
+                    _ => "Geri yükleme yapılmadı."
+                };
+                MessageBox.Show(this, message, "Geri Yükle", MessageBoxButton.OK,
+                    result == Gozcu.Data.RestoreResult.Restored ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Geri yükleme başarısız: " + ex);
+                MessageBox.Show(this, "Geri yükleme başarısız oldu: " + ex.Message, "Hata",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+
+            await LoadQuarantineAsync();
+        }
+
+        private static Task<Gozcu.Data.RestoreResult> RestoreAsync(int id, bool overwrite) =>
+            Task.Run(async () =>
+            {
+                using var db = Gozcu.Data.DatabaseInitializer.Create();
+                return await new Gozcu.Data.QuarantineService(db).RestoreFileAsync(id, overwrite);
+            });
     }
 }
-
