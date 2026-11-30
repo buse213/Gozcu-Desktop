@@ -36,11 +36,11 @@ namespace Gozcu.App
             // Windows kapanırken veya oturum kapanırken program engel olmasın
             SessionEnding += (_, _) => exiting = true;
 
-            // Zamanlanmış tarama (US-017): pencere açma, veritabanına dokunma, log yaz, kapan
+            // Zamanlanmış tarama (GOZ-20, US-017): pencere açmadan, düşük öncelikle tara, kaydet, gerekirse bildir, kapan.
+            // Tek örnek kilidine dokunmaz: ana program açıkken de çalışabilir (aynı anda iki taramayı ScanLock engeller).
             if (HasArgument(e.Args, "-background"))
             {
-                AppLog.Write("-background modu: pencere açılmadan kapatıldı.");
-                Shutdown();
+                _ = RunBackgroundScanAndExitAsync();
                 return;
             }
 
@@ -110,6 +110,13 @@ namespace Gozcu.App
 
             if (resumeScan)
                 _ = main.StartScanAsync();
+        }
+
+        private async Task RunBackgroundScanAndExitAsync()
+        {
+            AppLog.Write("Zamanlanmış tarama başladı (-background).");
+            await BackgroundScanRunner.RunAsync();   // hata fırlatmaz, sorunları log'a yazar
+            ExitApplication();
         }
 
         protected override void OnExit(ExitEventArgs e)

@@ -21,9 +21,12 @@
 
                     <Button x:Name="ScanButton" Content="Taramayı Başlat" Style="{StaticResource ModernButtonStyle}"
                             Width="240" Height="55" Click="TaramayiBaslat_Click"/>
-                    <Button Content="Ayarlar" Click="Ayarlar_Click"
-                            Style="{StaticResource ModernButtonStyle}"
-                            Width="140" Height="40" Margin="0,12,0,0" HorizontalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                        <Button Content="Ayarlar" Click="Ayarlar_Click"
+                                Style="{StaticResource ModernButtonStyle}" Width="140" Height="40" Margin="0,0,8,0"/>
+                        <Button Content="Karantina" Click="KarantinaEkrani_Click"
+                                Style="{StaticResource ModernButtonStyle}" Width="140" Height="40"/>
+                    </StackPanel>
 
                     <TextBlock x:Name="ScanStatus" Text="Son tarama: henüz yapılmadı" FontSize="12" Foreground="#94A3B8"
                                HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,12,0,12"/>
@@ -54,7 +57,7 @@
 
                 <!-- ÖZET EKRANI -->
                 <StackPanel x:Name="SummaryPanel" DockPanel.Dock="Top" Visibility="Collapsed"
-                            HorizontalAlignment="Center" Width="760" Margin="0,20,0,0">
+                            HorizontalAlignment="Center" Width="980" Margin="0,20,0,0">
                     <TextBlock x:Name="SummaryResultText" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"/>
                     <TextBlock x:Name="SummaryDetailText" TextWrapping="Wrap" TextAlignment="Center"
                                Foreground="#64748B" Margin="0,6,0,0"/>
@@ -83,17 +86,65 @@
                                     </Style>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
-                        <DataGridTemplateColumn Header="Aksiyon" Width="120">
-  <DataGridTemplateColumn.CellTemplate>
-    <DataTemplate>
-      <Button Content="Karantinaya Al"
-              Click="KarantinayaAl_Click"
-              Tag="{Binding}"
-              Padding="8,4" />
-    </DataTemplate>
-  </DataGridTemplateColumn.CellTemplate>
-</DataGridTemplateColumn>
-</DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Aksiyon" Width="250">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Yoksay" Click="Yoksay_Click" Tag="{Binding}"
+                                                    Padding="6,3" Margin="0,0,4,0"
+                                                    ToolTip="Bu bulguyu bu taramanın sonuçlarından kaldırır."/>
+                                            <Button Content="Güvenilir" Click="GuvenilirIsaretle_Click" Tag="{Binding}"
+                                                    Padding="6,3" Margin="0,0,4,0"
+                                                    ToolTip="Güvenilir olarak işaretler, sonraki taramalarda uyarı vermez."/>
+                                            <Button Content="Karantina" Click="KarantinayaAl_Click" Tag="{Binding}"
+                                                    Padding="6,3"
+                                                    ToolTip="Dosyayı silmeden korumalı karantina klasörüne taşır."/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+
+                <!-- KARANTİNA EKRANI (GOZ-17) -->
+                <StackPanel x:Name="QuarantinePanel" DockPanel.Dock="Top" Visibility="Collapsed"
+                            HorizontalAlignment="Center" Width="980" Margin="0,20,0,0">
+                    <TextBlock Text="Karantina" FontSize="26" FontWeight="Bold" HorizontalAlignment="Center"
+                               Foreground="#1E293B"/>
+                    <TextBlock Text="Karantinadaki dosyalar silinmedi. İstediğinizi özgün yerine geri yükleyebilirsiniz."
+                               TextWrapping="Wrap" TextAlignment="Center" Foreground="#64748B" Margin="0,6,0,0"/>
+                    <Button Content="Ana ekrana dön" Click="AnaEkranaDon_Click"
+                            Style="{StaticResource ModernButtonStyle}" Width="180" Height="40" Margin="0,12,0,0"/>
+                    <TextBlock x:Name="QuarantineEmptyText" Text="Karantinada dosya yok." Visibility="Collapsed"
+                               HorizontalAlignment="Center" Foreground="#94A3B8" Margin="0,16,0,0"/>
+                    <DataGrid x:Name="QuarantineGrid" AutoGenerateColumns="False" IsReadOnly="True"
+                              CanUserAddRows="False" HeadersVisibility="Column" MaxHeight="240" Margin="0,12,0,0">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Özgün yol" Binding="{Binding OriginalPath}" Width="3*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                        <Setter Property="ToolTip" Value="{Binding OriginalPath}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Tarih" Binding="{Binding Date}" Width="130"/>
+                            <DataGridTextColumn Header="Neden" Binding="{Binding Reason}" Width="3*">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="TextWrapping" Value="Wrap"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTemplateColumn Header="" Width="110">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Button Content="Geri Yükle" Click="GeriYukle_Click" Tag="{Binding}" Padding="6,3"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
                     </DataGrid>
                 </StackPanel>
 
@@ -101,4 +152,3 @@
         </Border>
     </Grid>
 </Window>
-
