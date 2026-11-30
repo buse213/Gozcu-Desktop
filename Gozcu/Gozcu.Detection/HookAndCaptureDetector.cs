@@ -11,7 +11,9 @@ public sealed record ProcessSignalContext(
     bool HasVisibleWindow,
     bool IsDigitallySigned,
     bool IsInRiskyLocation,
-    string FileHash = "");
+    string FileHash = "",
+    IReadOnlyCollection<string>? LoadedModules = null,
+    IReadOnlyCollection<string>? ImportedApis = null);
 
 public sealed class HookAndCaptureDetector
 {
@@ -37,7 +39,10 @@ public sealed class HookAndCaptureDetector
 
         foreach (ProcessSignalContext ctx in processes)
         {
-            if (!ctx.HasKeyboardHookSignal && !ctx.HasScreenCaptureSignal)
+            bool hasKeyboardSignal = ctx.HasKeyboardHookSignal || HasKeyboardIndicator(ctx);
+            bool hasCaptureSignal = ctx.HasScreenCaptureSignal || HasCaptureIndicator(ctx);
+
+            if (!hasKeyboardSignal && !hasCaptureSignal)
                 continue;
 
             if (TrustedProcessNames.Contains(ctx.ProcessName))
@@ -56,29 +61,29 @@ public sealed class HookAndCaptureDetector
             List<string> reasons = [];
             int score = 0;
 
-            if (ctx.HasKeyboardHookSignal)
+            if (hasKeyboardSignal)
             {
-                signals.Add("klavye dinleme sinyali");
-                reasons.Add("klavye dinleme sinyali tespit edildi");
+                signals.Add("klavye dinleme");
+                reasons.Add("klavye dinleme sinyali bulunuyor");
                 score += 25;
             }
 
-            if (ctx.HasScreenCaptureSignal)
+            if (hasCaptureSignal)
             {
-                signals.Add("ekran yakalama sinyali");
-                reasons.Add("ekran yakalama sinyali tespit edildi");
+                signals.Add("ekran yakalama");
+                reasons.Add("ekran yakalama sinyali bulunuyor");
                 score += 25;
             }
 
             if (!ctx.HasVisibleWindow)
             {
-                reasons.Add("görünür penceresi bulunmuyor");
+                reasons.Add("görünür penceresi yok");
                 score += 20;
             }
 
             if (!ctx.IsDigitallySigned)
             {
-                reasons.Add("geçerli dijital imzası bulunmuyor");
+                reasons.Add("dijital imzası yok");
                 score += 20;
             }
 
@@ -88,7 +93,7 @@ public sealed class HookAndCaptureDetector
                 score += 15;
             }
 
-            FindingCategory category = ctx.HasKeyboardHookSignal
+            FindingCategory category = hasKeyboardSignal
                 ? FindingCategory.Keyboard
                 : FindingCategory.ScreenRecording;
 
@@ -96,8 +101,8 @@ public sealed class HookAndCaptureDetector
                 ? RiskLevel.High
                 : RiskLevel.Medium;
 
-            string signalText = string.Join(" ve ", signals);
-            string reasonText = $"{signalText} görüldü; {string.Join(", ", reasons)}.";
+            string signalSummary = string.Join(" ve ", signals);
+            string reasonText = $"{ctx.ProcessName} ({ctx.FilePath}) için {signalSummary} şüphesi var; {string.Join(", ", reasons)}.";
 
             Finding finding = new()
             {
@@ -105,7 +110,7 @@ public sealed class HookAndCaptureDetector
                 Path = ctx.FilePath,
                 Category = category,
                 Reason = reasonText,
-                RecommendedAction = "Süreci ve ilgili dosyayı doğrulayın; şüpheli ise karantinaya alın.",
+                RecommendedAction = "Süreci ve dosya konumunu kontrol edin; şüpheli ise karantinaya alın.",
                 Score = score
             };
 
@@ -114,6 +119,27 @@ public sealed class HookAndCaptureDetector
         }
 
         return findings;
+    }
+
+    private static bool HasKeyboardIndicator(ProcessSignalContext ctx)
+    {
+        IEnumerable<string> items = (ctx.LoadedModules ?? []).Concat(ctx.ImportedApis ?? []);
+        return items.Any(x =>
+            x.Contains("SetWindowsHookEx", StringComparison.OrdinalIgnoreCase) ||
+            x.Contains("GetAsyncKeyState", StringComparison.OrdinalIgnoreCase) ||
+            x.Contains("GetKeyState", StringComparison.OrdinalIgnoreCase) ||
+            x.Contains("RawInput", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool HasCaptureIndicator(ProcessSignalContext ctx)
+    {
+        IEnumerable<string> items = (ctx.LoadedModules ?? []).Concat(ctx.ImportedApis ?? []);
+        return items.Any(x =>
+            x.Contains("BitBlt", StringComparison.OrdinalIgnoreCase) ||
+            x.Contains("CopyFromScreen", StringComparison.OrdinalIgnoreCase) ||
+            x.Contains("dxgi", StringComparison.OrdinalIgnoreCase) ||
+            x.Contains("d3d11", StringComparison.OrdinalIgnoreCase) ||
+            x.Contains("GraphicsCapture", StringComparison.OrdinalIgnoreCase));
     }
 
     private static void SetRiskLevel(Finding finding, RiskLevel riskLevel)
