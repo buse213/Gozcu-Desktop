@@ -316,6 +316,11 @@ namespace Gozcu.App
         /// </param>
         private void ShowSummary(ScanReport report, bool fromHistory = false)
         {
+            // GOZ-19: "PDF olarak kaydet" bu raporu ve ekranda görünen süreyi kullanır.
+            TimeSpan duration = fromHistory ? report.Duration : ActiveDuration(report);
+            currentReport = report;
+            currentDuration = duration;
+
             HomePanel.Visibility = Visibility.Collapsed;
             ScanningPanel.Visibility = Visibility.Collapsed;
             QuarantinePanel.Visibility = Visibility.Collapsed;
@@ -334,7 +339,7 @@ namespace Gozcu.App
             string detail =
                 $"Tarih: {report.StartedAt.LocalDateTime:dd.MM.yyyy HH:mm} · " +
                 $"Tür: {(report.ScanType == ScanType.Full ? "Tam" : "Hızlı")} · " +
-                $"Süre: {FormatDuration(fromHistory ? report.Duration : ActiveDuration(report))} · " +
+                $"Süre: {FormatDuration(duration)} · " +
                 $"İncelenen: {report.ReviewedCount} · Temiz: {report.CleanCount} · Bulgu: {report.Findings.Count} · " +
                 $"Tanım sürümü: {report.DefinitionVersion}";
             if (report.ScanType == ScanType.Full)
@@ -375,7 +380,7 @@ namespace Gozcu.App
         }
 
         // Sonucu Türkçe etikete ve renge çevirir. Enum ile yazıldığı için ad değişirse derleyici uyarır.
-        private static (string Text, string Color) ResultStyle(OverallResult result) => result switch
+        internal static (string Text, string Color) ResultStyle(OverallResult result) => result switch
         {
             OverallResult.Clean => ("Temiz", "#16A34A"),
             OverallResult.SuspiciousFindings => ("Şüpheli bulgu var", "#D97706"),
@@ -383,7 +388,7 @@ namespace Gozcu.App
             _ => (result.ToString(), "#1E293B")
         };
 
-        private static string LevelText(RiskLevel level) => level switch
+        internal static string LevelText(RiskLevel level) => level switch
         {
             RiskLevel.Low => "Düşük",
             RiskLevel.Medium => "Orta",
@@ -392,7 +397,7 @@ namespace Gozcu.App
             _ => level.ToString()
         };
 
-        private static string CategoryText(FindingCategory category) => category switch
+        internal static string CategoryText(FindingCategory category) => category switch
         {
             FindingCategory.Keyboard => "Klavye",
             FindingCategory.Audio => "Ses",
@@ -764,6 +769,44 @@ namespace Gozcu.App
             }
 
             await LoadHistoryAsync();
+        }
+
+        // ---------- GOZ-19: PDF dışa aktarma (US-014) ----------
+
+        private ScanReport? currentReport;
+        private TimeSpan currentDuration;
+
+        private async void PdfKaydet_Click(object sender, RoutedEventArgs e)
+        {
+            if (currentReport is not { } report)
+                return;
+
+            // Kayıt yeri kullanıcıya sorulur; dosya başka hiçbir yere yazılmaz veya gönderilmez.
+            var dialog = new Microsoft.Win32.SaveFileDialog
+            {
+                Title = "Raporu PDF olarak kaydet",
+                Filter = "PDF dosyası (*.pdf)|*.pdf",
+                DefaultExt = ".pdf",
+                AddExtension = true,
+                FileName = $"Gozcu-Rapor-{report.StartedAt.LocalDateTime:yyyy-MM-dd-HHmm}.pdf"
+            };
+            if (dialog.ShowDialog(this) != true)
+                return;
+
+            string path = dialog.FileName;
+            TimeSpan duration = currentDuration;
+            try
+            {
+                await Task.Run(() => ReportPdfExporter.Export(report, duration, path));
+                MessageBox.Show(this, "Rapor PDF olarak kaydedildi:\n" + path, "PDF",
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("PDF kaydedilemedi: " + ex);
+                MessageBox.Show(this, "PDF kaydedilemedi: " + ex.Message, "Hata",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
     }
 }
