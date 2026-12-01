@@ -65,8 +65,13 @@
                                Foreground="#64748B" Margin="0,6,0,0"/>
                     <TextBlock x:Name="SummaryNoteText" TextWrapping="Wrap" TextAlignment="Center"
                                Foreground="#B45309" Margin="0,6,0,0"/>
-                    <Button Content="Ana ekrana dön" Click="AnaEkranaDon_Click"
-                            Style="{StaticResource ModernButtonStyle}" Width="180" Height="40" Margin="0,12,0,0"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
+                        <Button Content="Ana ekrana dön" Click="AnaEkranaDon_Click"
+                                Style="{StaticResource ModernButtonStyle}" Width="180" Height="40" Margin="0,0,8,0"/>
+                        <!-- GOZ-19 -->
+                        <Button Content="PDF olarak kaydet" Click="PdfKaydet_Click"
+                                Style="{StaticResource ModernButtonStyle}" Width="180" Height="40"/>
+                    </StackPanel>
                     <!-- GOZ-15: bulgu yokken tablo yerine bu mesaj görünür -->
                     <TextBlock x:Name="NoFindingsText" Visibility="Collapsed" FontSize="15" Foreground="#16A34A"
                                HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Margin="0,18,0,0"/>
