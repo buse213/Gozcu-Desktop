@@ -38,4 +38,76 @@ public class ScanHistoryStoreTests
         Assert.Equal("2026.11.26.1", restored.DefinitionVersion);
         Assert.Single(restored.Findings);
     }
+
+    private static async Task<(SqliteConnection, GozcuDbContext)> CreateDbAsync()
+    {
+        var connection = new SqliteConnection("Data Source=:memory:");
+        connection.Open();
+        var options = new DbContextOptionsBuilder<GozcuDbContext>().UseSqlite(connection).Options;
+        var db = new GozcuDbContext(options);
+        await db.Database.MigrateAsync();
+        return (connection, db);
+    }
+
+    private static ScanReport Report(int day, bool withFinding) => new()
+    {
+        StartedAt = new DateTimeOffset(2026, 11, day, 10, 0, 0, TimeSpan.Zero),
+        Findings = withFinding ? new() { new Finding { Name = "x.exe", Level = RiskLevel.Medium } } : new()
+    };
+
+    [Fact]
+    public async Task History_is_listed_newest_first_with_labels()
+    {
+        var (connection, db) = await CreateDbAsync();
+        using var _ = connection;
+        await using var __ = db;
+        var store = new ScanHistoryStore(db);
+
+        await store.SaveAsync(Report(1, withFinding: false));
+        await store.SaveAsync(Report(3, withFinding: true));
+        await store.SaveAsync(Report(2, withFinding: false));
+
+        var list = await store.GetAllAsync();
+
+        Assert.Equal(new[] { 3, 2, 1 }, list.Select(e => e.StartedAtUtc.Day));
+        Assert.True(list[0].HasFindings);
+        Assert.False(list[1].HasFindings);
+    }
+
+    [Fact]
+    public async Task Old_report_is_opened_and_corrupt_json_returns_null()
+    {
+        var (connection, db) = await CreateDbAsync();
+        using var _ = connection;
+        await using var __ = db;
+        var store = new ScanHistoryStore(db);
+
+        int id = await store.SaveAsync(Report(5, withFinding: true));
+        var report = await store.GetReportAsync(id);
+        Assert.NotNull(report);
+        Assert.Single(report!.Findings);
+
+        var row = await db.ScanHistories.SingleAsync(h => h.Id == id);
+        row.ReportJson = "{ bozuk";
+        await db.SaveChangesAsync();
+        Assert.Null(await store.GetReportAsync(id));
+
+        Assert.Null(await store.GetReportAsync(9999));   // olmayan kayıt
+    }
+
+    [Fact]
+    public async Task Delete_all_clears_history()
+    {
+        var (connection, db) = await CreateDbAsync();
+        using var _ = connection;
+        await using var __ = db;
+        var store = new ScanHistoryStore(db);
+        await store.SaveAsync(Report(1, withFinding: false));
+        await store.SaveAsync(Report(2, withFinding: true));
+
+        int deleted = await store.DeleteAllAsync();
+
+        Assert.Equal(2, deleted);
+        Assert.Empty(await store.GetAllAsync());
+    }
 }

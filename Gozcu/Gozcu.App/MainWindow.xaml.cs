@@ -177,6 +177,7 @@ namespace Gozcu.App
                     : CreateQuickScanner(limited, version).RunQuickScanAsync(progress, cancellation.Token));
 
                 ShowSummary(report);
+                _ = SaveToHistoryAsync(report);   // GOZ-18: elle yapılan taramalar da Geçmiş'te görünsün
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
             {
@@ -287,6 +288,7 @@ namespace Gozcu.App
             ScanningPanel.Visibility = Visibility.Collapsed;
             SummaryPanel.Visibility = Visibility.Collapsed;
             QuarantinePanel.Visibility = Visibility.Collapsed;
+            HistoryPanel.Visibility = Visibility.Collapsed;
             HomePanel.Visibility = Visibility.Visible;
         }
 
@@ -295,6 +297,7 @@ namespace Gozcu.App
             HomePanel.Visibility = Visibility.Collapsed;
             SummaryPanel.Visibility = Visibility.Collapsed;
             QuarantinePanel.Visibility = Visibility.Collapsed;
+            HistoryPanel.Visibility = Visibility.Collapsed;
             ScanningPanel.Visibility = Visibility.Visible;
 
             ScanTitle.Text = title;
@@ -307,9 +310,16 @@ namespace Gozcu.App
             PauseButton.Visibility = canPause ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private void ShowSummary(ScanReport report)
+        /// <param name="fromHistory">
+        /// Geçmişten açılan eski rapor mu (GOZ-18)? Öyleyse süre doğrudan rapordan alınır
+        /// (duraklatma bilgisi son taramaya ait) ve ana ekrandaki "Son tarama" yazısı değiştirilmez.
+        /// </param>
+        private void ShowSummary(ScanReport report, bool fromHistory = false)
         {
+            HomePanel.Visibility = Visibility.Collapsed;
             ScanningPanel.Visibility = Visibility.Collapsed;
+            QuarantinePanel.Visibility = Visibility.Collapsed;
+            HistoryPanel.Visibility = Visibility.Collapsed;
             SummaryPanel.Visibility = Visibility.Visible;
 
             var (resultText, resultColor) = ResultStyle(report.Result);
@@ -324,7 +334,7 @@ namespace Gozcu.App
             string detail =
                 $"Tarih: {report.StartedAt.LocalDateTime:dd.MM.yyyy HH:mm} · " +
                 $"Tür: {(report.ScanType == ScanType.Full ? "Tam" : "Hızlı")} · " +
-                $"Süre: {FormatDuration(ActiveDuration(report))} · " +
+                $"Süre: {FormatDuration(fromHistory ? report.Duration : ActiveDuration(report))} · " +
                 $"İncelenen: {report.ReviewedCount} · Temiz: {report.CleanCount} · Bulgu: {report.Findings.Count} · " +
                 $"Tanım sürümü: {report.DefinitionVersion}";
             if (report.ScanType == ScanType.Full)
@@ -360,7 +370,8 @@ namespace Gozcu.App
             view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FindingRow.Category)));
             FindingsGrid.ItemsSource = view;
 
-            ScanStatus.Text = $"Son tarama: {report.StartedAt:g} · {resultText}";
+            if (!fromHistory)
+                ScanStatus.Text = $"Son tarama: {report.StartedAt:g} · {resultText}";
         }
 
         // Sonucu Türkçe etikete ve renge çevirir. Enum ile yazıldığı için ad değişirse derleyici uyarır.
@@ -554,6 +565,7 @@ namespace Gozcu.App
             HomePanel.Visibility = Visibility.Collapsed;
             SummaryPanel.Visibility = Visibility.Collapsed;
             ScanningPanel.Visibility = Visibility.Collapsed;
+            HistoryPanel.Visibility = Visibility.Collapsed;
             QuarantinePanel.Visibility = Visibility.Visible;
             await LoadQuarantineAsync();
         }
@@ -633,5 +645,125 @@ namespace Gozcu.App
                 using var db = Gozcu.Data.DatabaseInitializer.Create();
                 return await new Gozcu.Data.QuarantineService(db).RestoreFileAsync(id, overwrite);
             });
+
+        // ---------- GOZ-18: Tarama geçmişi (US-015) ----------
+
+        /// <summary>Geçmiş listesindeki bir satır.</summary>
+        public sealed record HistoryRow(int Id, string Date, string Type, string Label, string LabelColor);
+
+        /// <summary>Tamamlanan taramayı geçmişe yazar. Hata olursa sadece log'a yazar, kullanıcıyı rahatsız etmez.</summary>
+        private static async Task SaveToHistoryAsync(ScanReport report)
+        {
+            try
+            {
+                await Task.Run(async () =>
+                {
+                    using var db = Gozcu.Data.DatabaseInitializer.Create();
+                    await new Gozcu.Data.ScanHistoryStore(db).SaveAsync(report);
+                });
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Tarama geçmişe kaydedilemedi: " + ex.Message);
+            }
+        }
+
+        private async void GecmisEkrani_Click(object sender, RoutedEventArgs e)
+        {
+            HomePanel.Visibility = Visibility.Collapsed;
+            SummaryPanel.Visibility = Visibility.Collapsed;
+            ScanningPanel.Visibility = Visibility.Collapsed;
+            QuarantinePanel.Visibility = Visibility.Collapsed;
+            HistoryPanel.Visibility = Visibility.Visible;
+            await LoadHistoryAsync();
+        }
+
+        private async Task LoadHistoryAsync()
+        {
+            try
+            {
+                await definitionUpdateTask;   // veritabanı hazırlığı bitsin
+                var entries = await Task.Run(async () =>
+                {
+                    using var db = Gozcu.Data.DatabaseInitializer.Create();
+                    return await new Gozcu.Data.ScanHistoryStore(db).GetAllAsync();
+                });
+
+                HistoryGrid.ItemsSource = entries.Select(h => new HistoryRow(
+                    h.Id,
+                    DateTime.SpecifyKind(h.StartedAtUtc, DateTimeKind.Utc).ToLocalTime().ToString("dd.MM.yyyy HH:mm"),
+                    h.ScanType == Gozcu.Data.ScanType.Full ? "Tam" : "Hızlı",
+                    h.HasFindings ? "Bulgu var" : "Temiz",
+                    h.HasFindings ? "#D97706" : "#16A34A")).ToList();
+
+                bool empty = entries.Count == 0;
+                HistoryEmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+                HistoryGrid.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+                ClearHistoryButton.IsEnabled = !empty;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Tarama geçmişi okunamadı: " + ex);
+                MessageBox.Show(this, "Tarama geçmişi okunamadı: " + ex.Message, "Hata",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void RaporuAc_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.Tag is not HistoryRow row)
+                return;
+
+            try
+            {
+                ScanReport? report = await Task.Run(async () =>
+                {
+                    using var db = Gozcu.Data.DatabaseInitializer.Create();
+                    return await new Gozcu.Data.ScanHistoryStore(db).GetReportAsync(row.Id);
+                });
+
+                if (report is null)
+                {
+                    MessageBox.Show(this, "Bu taramanın raporu okunamadı.", "Tarama Geçmişi",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                ShowSummary(report, fromHistory: true);   // GOZ-15'teki rapor ekranı
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Eski rapor açılamadı: " + ex);
+                MessageBox.Show(this, "Rapor açılamadı: " + ex.Message, "Hata",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private async void GecmisiSil_Click(object sender, RoutedEventArgs e)
+        {
+            var confirm = MessageBox.Show(this,
+                "Tüm tarama geçmişi kalıcı olarak silinecek. Eski raporlar bir daha açılamayacak.\n\n" +
+                "Karantinadaki dosyalar ve güvenilir liste etkilenmez.\n\nDevam edilsin mi?",
+                "Geçmişi Sil", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (confirm != MessageBoxResult.Yes)
+                return;
+
+            try
+            {
+                await Task.Run(async () =>
+                {
+                    using var db = Gozcu.Data.DatabaseInitializer.Create();
+                    await new Gozcu.Data.ScanHistoryStore(db).DeleteAllAsync();
+                });
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Geçmiş silinemedi: " + ex);
+                MessageBox.Show(this, "Geçmiş silinemedi: " + ex.Message, "Hata",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+
+            await LoadHistoryAsync();
+        }
     }
 }
