@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using Gozcu.Scanner.Models;
 
@@ -86,6 +86,7 @@ namespace Gozcu.Scanner
             IProgress<ProcessScanResult>? progress, CancellationToken cancellationToken)
         {
             var verifier = new AuthenticodeVerifier();
+            var importReader = new ImportSignalReader();   // GOZ-29: aynı dosyayı bir kez okur (önbellekli)
             var signatures = new Dictionary<string, SignatureResult>(StringComparer.OrdinalIgnoreCase);
             var results = new List<ProcessScanResult>();
 
@@ -108,7 +109,7 @@ namespace Gozcu.Scanner
                     signature = cached;
                 }
 
-                var result = new ProcessScanResult(process, signature);
+                var result = new ProcessScanResult(process, signature, importReader.Read(process.Path));
                 results.Add(result);
                 progress?.Report(result);   // iptal edilse bile o ana kadarkiler çağırana ulaştı
             }

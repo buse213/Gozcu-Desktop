@@ -1,4 +1,4 @@
-﻿namespace Gozcu.Detection;
+namespace Gozcu.Detection;
 
 /// <summary>
 /// Puanlama ağırlıklarının TEK yeri. Bir puanı değiştirmek için sadece burayı düzenleyin.
@@ -18,6 +18,14 @@ public static class ScoringWeights
     public const int UnsignedAutoStart = 2;         // İmzasız ve açılışta otomatik başlıyor
     public const int HiddenMicOrCamera = 4;         // Penceresi yokken mikrofon/kamera kullanıyor
     public const int TrustedPublisherValidSig = -3; // Tanınan yayıncı ve geçerli imza
+
+    // --- Klavye dinleme ve ekran yakalama (GOZ-29, GOZ-22 kararı) ---
+    // Import tablosundaki sinyal TEK BAŞINA puan getirmez: yalnızca başka bir belirti varsa
+    // (imzasız/geçersiz imza, riskli klasör, görünür penceresi yok) eklenir.
+    // Tanınan yayıncı + geçerli imza (ör. ekran klavyesi osk.exe) hiç eklenmez.
+    public const int KeyboardHookImports = 3;           // SetWindowsHookEx, GetAsyncKeyState, RawInput...
+    public const int ScreenCaptureImports = 2;          // BitBlt, PrintWindow, DXGI...
+    public const int HiddenWindowWithInputSignal = 2;   // sinyal var ve görünür penceresi yok
 
     // --- Mevcut kodda zaten olan puanlar ---
     public const int AutoStart = 1;                 // Açılışta otomatik başlıyor
