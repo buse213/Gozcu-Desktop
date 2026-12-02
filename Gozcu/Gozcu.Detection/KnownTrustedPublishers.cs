@@ -11,7 +11,8 @@ public static class KnownTrustedPublishers
         "Zoom Video Communications, Inc.",
         "OBS Project",
         "Logitech Inc.",
-        "Grammarly, Inc."
+        "Grammarly, Inc.",
+        "Discord Inc."   // GOZ-32: yanlış alarm denemesi (imza geçerli, yayıncı CN=Discord Inc.)
     };
 
     public static IReadOnlySet<string> LegitimateTools { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

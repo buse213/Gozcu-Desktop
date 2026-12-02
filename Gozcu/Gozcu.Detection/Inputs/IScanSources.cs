@@ -8,7 +8,11 @@ namespace Gozcu.Detection;
 public sealed record StartupScanResult(StartupItemInfo Item, SignatureResult Signature);
 
 /// <summary>Bir kamera/mikrofon erişim kaydı ve uygulamasının imza sonucu.</summary>
-public sealed record MediaAccessScanResult(ErisimKaydi Record, SignatureResult Signature);
+/// <param name="FileMissing">
+/// GOZ-32: Masaüstü uygulamasının dosyası artık diskte yok (program kaldırılmış ya da yeni sürüme
+/// güncellenmiş). Windows eski erişim kaydını silmediği için bu durum sık görülür.
+/// </param>
+public sealed record MediaAccessScanResult(ErisimKaydi Record, SignatureResult Signature, bool FileMissing = false);
 
 public interface IProcessSource
 {

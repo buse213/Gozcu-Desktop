@@ -80,11 +80,14 @@ public sealed class ScannerMediaAccessSource : IMediaAccessSource
 
                     // Masaüstü uygulamasının Ad alanı dosya yoludur, imzası doğrulanabilir.
                     // Store uygulamasında dosya yolu yok; imza "Bilinmiyor" kalır.
-                    SignatureResult signature = record.Tur == UygulamaTuru.Masaustu
+                    // GOZ-32: Dosya artık yoksa (kaldırılmış/güncellenmiş program) imza okunamaz; eski kayıt olarak işaretlenir.
+                    bool fileMissing = record.Tur == UygulamaTuru.Masaustu && !File.Exists(record.Ad);
+
+                    SignatureResult signature = record.Tur == UygulamaTuru.Masaustu && !fileMissing
                         ? verifier.Verify(record.Ad)
                         : new SignatureResult(SignatureStatus.Unknown, null);
 
-                    results.Add(new MediaAccessScanResult(record, signature));
+                    results.Add(new MediaAccessScanResult(record, signature, fileMissing));
                 }
             }
             catch (OperationCanceledException)
