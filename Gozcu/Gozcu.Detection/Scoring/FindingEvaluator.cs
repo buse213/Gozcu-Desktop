@@ -111,7 +111,15 @@ public sealed class FindingEvaluator
                     $"Ekranda görünen bir penceresi yokken {accusative} kullanıyor.");
         }
 
-        if (isDesktopApp)
+        if (isDesktopApp && scan.FileMissing)
+        {
+            // GOZ-32 (yanlış alarm denemesi): Discord güncellenince eski sürüm klasörü, klasik Teams
+            // kaldırılınca Teams.exe silinmişti ama Windows erişim kaydı duruyordu; AppData puanıyla Orta çıkıyordu.
+            // Silinmiş bir dosyanın imzası ve konumu değerlendirilemez, şu an çalışan bir program da yoktur.
+            // Yalnızca kayıt puanı kalır (Düşük); şu an aktifse "Şu anda kullanıyor" kuralları yine uygulanır.
+            card.Add(0, "Program dosyası artık yok (kaldırılmış ya da güncellenmiş olabilir), bu eski bir kayıt.");
+        }
+        else if (isDesktopApp)
         {
             AddSignaturePoints(card, name, record.Ad, scan.Signature);
             AddKnownPublisherPoints(card, scan.Signature);
