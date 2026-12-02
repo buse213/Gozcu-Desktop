@@ -1,4 +1,4 @@
-﻿using Gozcu.Scanner;
+using Gozcu.Scanner;
 using Gozcu.Scanner.ConsentStore;
 using Gozcu.Scanner.Models;
 
@@ -60,7 +60,10 @@ public sealed class FindingEvaluator
             card.Add(ImpostorPoints,
                 "Windows'un kendi sürecinin adını taşıyor ama sistem klasöründe değil (ad taklidi olabilir).");
 
-        return ApplyUserTrust(Build(process.Name, path, FindingCategory.Other, card));
+        // GOZ-29: klavye dinleme / ekran yakalama sinyali (başka belirtilerle birlikte).
+        FindingCategory category = AddInputSignalPoints(card, scan, path);
+
+        return ApplyUserTrust(Build(process.Name, path, category, card));
     }
 
     public Finding EvaluateStartupItem(StartupScanResult scan)
@@ -189,8 +192,51 @@ public sealed class FindingEvaluator
 
     private static void AddRiskyFolderPoints(ScoreCard card, string path)
     {
-        if (RiskyFolders.Any(f => path.Contains(f, StringComparison.OrdinalIgnoreCase)))
+        if (IsInRiskyFolder(path))
             card.Add(RiskyFolderPoints, "Normalde program yüklenmeyen bir klasörde çalışıyor.");
+    }
+
+    private static bool IsInRiskyFolder(string path) =>
+        RiskyFolders.Any(f => path.Contains(f, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// GOZ-29 (US-005, US-008): Import tablosundaki klavye dinleme / ekran yakalama işlevleri.
+    /// GOZ-22 kararı: sinyal tek başına kanıt değildir (meşru programlar da kullanır). Yalnızca
+    /// imzasız/geçersiz imza ya da riskli klasör ile birlikte puana girer; görünür penceresi yoksa
+    /// ek puan alır. Penceresizlik TEK BAŞINA yetmez: geçerli imzalı arka plan servisleri doğal olarak
+    /// penceresizdir (ölçüm: Realtek ses servisi RtkAudUService yanlış alarm veriyordu).
+    /// Tanınan yayıncı + geçerli imza (ekran klavyesi, yazım denetleyici...) hiç işaretlenmez;
+    /// adı aynı ama imzasız bir kopya (ör. AppData'daki sahte osk.exe) işaretlenir.
+    /// </summary>
+    /// <returns>Bulgunun kategorisi: Klavye, Ekran kaydı ya da (sinyal sayılmadıysa) Diğer.</returns>
+    private FindingCategory AddInputSignalPoints(ScoreCard card, ProcessScanResult scan, string path)
+    {
+        ImportSignals? imports = scan.Imports;
+        if (imports is null || (!imports.HasKeyboard && !imports.HasScreenCapture))
+            return FindingCategory.Other;
+
+        if (IsTrusted(scan.Signature))
+            return FindingCategory.Other;
+
+        bool unsignedOrInvalid = scan.Signature.Status is SignatureStatus.NotSigned or SignatureStatus.Invalid;
+        bool riskyFolder = IsInRiskyFolder(path);
+        bool hidden = _windowChecker?.HasVisibleWindow(path) == false;   // bilinmiyorsa (null) gizli sayılmaz
+
+        if (!unsignedOrInvalid && !riskyFolder)
+            return FindingCategory.Other;   // imza ve konum normal: sinyal (pencere olmasa bile) şüpheli sayılmaz
+
+        if (imports.HasKeyboard)
+            card.Add(ScoringWeights.KeyboardHookImports,
+                $"Klavyede basılan tuşları dinlemeye yarayan Windows işlevlerini kullanıyor ({string.Join(", ", imports.KeyboardApis)}).");
+
+        if (imports.HasScreenCapture)
+            card.Add(ScoringWeights.ScreenCaptureImports,
+                $"Ekran görüntüsü almaya yarayan Windows işlevlerini kullanıyor ({string.Join(", ", imports.ScreenCaptureApis)}).");
+
+        if (hidden)
+            card.Add(ScoringWeights.HiddenWindowWithInputSignal, "Ekranda görünen bir penceresi yok.");
+
+        return imports.HasKeyboard ? FindingCategory.Keyboard : FindingCategory.ScreenRecording;
     }
 
     private static bool LooksLikeSystemImpostor(string name, string path)
