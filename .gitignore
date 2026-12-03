@@ -428,3 +428,8 @@ FodyWeavers.xsd
 #*.lscache
 
 *.pem
+
+installer/publish/
+installer/output/
+*.pfx
+*.cer
