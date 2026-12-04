@@ -125,6 +125,9 @@
                                             <Button Content="Güvenilir" Click="GuvenilirIsaretle_Click" Tag="{Binding}"
                                                     Padding="6,3" Margin="0,0,4,0"
                                                     ToolTip="Güvenilir olarak işaretler, sonraki taramalarda uyarı vermez."/>
+                                            <Button Content="Bu yanlış alarm" Click="YanlisAlarm_Click" Tag="{Binding}"
+                                                    Padding="6,3" Margin="0,0,4,0"
+                                                    ToolTip="Yanlış alarm olarak işaretler, güvenilir listeye ekler. İsterseniz yalnızca yazılım bilgisini paylaşır."/>
                                             <Button Content="Karantina" Click="KarantinayaAl_Click" Tag="{Binding}"
                                                     Padding="6,3"
                                                     ToolTip="Dosyayı silmeden korumalı karantina klasörüne taşır."/>

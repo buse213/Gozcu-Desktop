@@ -63,7 +63,7 @@ public sealed class FindingEvaluator
         // GOZ-29: klavye dinleme / ekran yakalama sinyali (başka belirtilerle birlikte).
         FindingCategory category = AddInputSignalPoints(card, scan, path);
 
-        return ApplyUserTrust(Build(process.Name, path, category, card));
+        return ApplyUserTrust(Build(process.Name, path, category, card, scan.Signature.Publisher));
     }
 
     public Finding EvaluateStartupItem(StartupScanResult scan)
@@ -82,7 +82,7 @@ public sealed class FindingEvaluator
 
         AddRiskyFolderPoints(card, item.ExePath);
 
-        return ApplyUserTrust(Build(item.Name, item.ExePath, FindingCategory.Persistence, card));
+        return ApplyUserTrust(Build(item.Name, item.ExePath, FindingCategory.Persistence, card, scan.Signature.Publisher));
     }
 
     public Finding EvaluateMediaAccess(MediaAccessScanResult scan)
@@ -126,7 +126,8 @@ public sealed class FindingEvaluator
             AddRiskyFolderPoints(card, record.Ad);
         }
 
-        return ApplyUserTrust(Build(name, path, category, card));
+        string? publisher = isDesktopApp && !scan.FileMissing ? scan.Signature.Publisher : null;
+        return ApplyUserTrust(Build(name, path, category, card, publisher));
     }
 
     /// <summary>Puanı risk seviyesine çevirir. RiskScorer'daki eşiklerle aynı olmalı.</summary>
@@ -172,7 +173,8 @@ public sealed class FindingEvaluator
             Level = RiskLevel.Low,
             Score = 0,
             Reason = "Bu öğeyi daha önce güvenilir olarak işaretlediniz.",
-            RecommendedAction = ActionFor(RiskLevel.Low)
+            RecommendedAction = ActionFor(RiskLevel.Low),
+            Publisher = finding.Publisher
         };
     }
 
@@ -265,7 +267,7 @@ public sealed class FindingEvaluator
         return string.IsNullOrEmpty(fileName) ? path : fileName;
     }
 
-    private static Finding Build(string name, string path, FindingCategory category, ScoreCard card)
+    private static Finding Build(string name, string path, FindingCategory category, ScoreCard card, string? publisher = null)
     {
         int score = Math.Max(0, card.Score);   // yayıncı indirimi puanı eksiye düşürmesin
         var level = LevelFromScore(score);
@@ -287,7 +289,8 @@ public sealed class FindingEvaluator
             Level = level,
             Score = score,
             Reason = reason,
-            RecommendedAction = ActionFor(level)
+            RecommendedAction = ActionFor(level),
+            Publisher = publisher ?? ""
         };
     }
 

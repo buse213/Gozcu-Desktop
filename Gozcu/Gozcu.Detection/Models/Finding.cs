@@ -10,4 +10,5 @@ public sealed class Finding
     public string Reason { get; init; } = "";               // "Neden şüpheli?" (sade Türkçe)
     public string RecommendedAction { get; init; } = "";    // önerilen aksiyon
     public int Score { get; init; }                         // seviyeyi üreten ham puan (testi ve açıklamayı kolaylaştırır)
+    public string Publisher { get; init; } = "";            // GOZ-24: imzadaki yayıncı (yoksa boş); yanlış alarm bildiriminde kullanılır
 }
