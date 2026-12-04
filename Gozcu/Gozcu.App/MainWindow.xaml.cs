@@ -1,14 +1,14 @@
-﻿using System.Collections.ObjectModel;
+﻿using Gozcu.Detection;
+using Gozcu.Detection.Definitions;
+using Gozcu.Scanner;
+using Gozcu.Scanner.FullScan;
+using Gozcu.Scanner.Models;
+using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Gozcu.Detection;
-using Gozcu.Detection.Definitions;
-using Gozcu.Scanner;
-using Gozcu.Scanner.FullScan;
-using Gozcu.Scanner.Models;
 
 namespace Gozcu.App
 {
@@ -365,10 +365,10 @@ namespace Gozcu.App
             // Sıra: kategori (Klavye, Ses, Kamera, Ekran kaydı, Kalıcı yerleşim, Diğer), her grupta en riskli üstte.
             // ObservableCollection: Yoksay / Güvenilir / Karantina sonrası satır tablodan kalkabilsin.
             findingRows = new ObservableCollection<FindingRow>(report.Findings
-                .OrderBy(f => f.Category)
-                .ThenByDescending(f => f.Level)
-                .Select(f => new FindingRow(LevelText(f.Level), f.Name, CategoryText(f.Category),
-                                            f.Path, f.Reason, f.RecommendedAction)));
+      .OrderBy(f => f.Category)
+      .ThenByDescending(f => f.Level)
+      .Select(f => new FindingRow(LevelText(f.Level), f.Name, CategoryText(f.Category),
+                                f.Path, f.Reason, f.RecommendedAction, string.Empty)));
 
             // GOZ-15: Kategorilere göre grupla. Görünüm koleksiyona bağlı: satır silinince grup da güncellenir.
             var view = new ListCollectionView(findingRows);
@@ -441,10 +441,15 @@ namespace Gozcu.App
         // ---------- GOZ-17: bulgu aksiyonları (US-013) ----------
 
         /// <summary>Özet tablosundaki bir satır. Anonim tip yerine kayıt: aksiyon düğmeleri satırı güvenle okuyabilsin.</summary>
-        public sealed record FindingRow(string Level, string Name, string Category, string Path, string Reason,
-                                        string RecommendedAction);
-
-        /// <summary>Karantina ekranındaki bir satır.</summary>
+        public sealed record FindingRow(
+        string Level,
+        string Name,
+        string Category,
+        string Path,
+        string Reason,
+        string RecommendedAction,
+        string Publisher = ""
+    );
         public sealed record QuarantineRow(int Id, string OriginalPath, string Date, string Reason);
 
         private ObservableCollection<FindingRow> findingRows = new();
@@ -497,6 +502,73 @@ namespace Gozcu.App
                 AppLog.Write("Güvenilir işaretlenemedi: " + ex);
                 MessageBox.Show(this, "Güvenilir olarak işaretlenemedi: " + ex.Message, "Hata",
                     MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+        private async void YanlisAlarm_Click(object sender, RoutedEventArgs e)
+        {
+            if (RowOf(sender) is not { } row)
+                return;
+
+            string fileHash = string.Empty;
+            if (!string.IsNullOrWhiteSpace(row.Path) && System.IO.File.Exists(row.Path))
+            {
+                fileHash = await Task.Run(() => FileHash.TryComputeSha256(row.Path) ?? string.Empty);
+            }
+
+            var consentResult = MessageBox.Show(this,
+                $"\"{row.Name}\" bulgusu yanlış alarm olarak işaretlenecek ve yerel güvenilir listeye eklenecek.\n\n" +
+                "Yanlış alarm bilgisini paylaşmayı onaylıyor musunuz?\n" +
+                "Onay verirseniz yalnızca yazılım adı, yayıncı bilgisi ve dosya özeti (SHA-256) gönderilir; " +
+                "onay vermezseniz hiçbir veri gönderilmeden yalnızca yerel güvenilir listeye eklenir.",
+                "Yanlış Alarm Bildirimi ve Gizlilik Onayı",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question,
+                MessageBoxResult.No);
+
+            bool userConsented = consentResult == MessageBoxResult.Yes;
+
+            try
+            {
+                await definitionUpdateTask;
+
+                var actionResult = await Task.Run(async () =>
+                {
+                    using var db = Gozcu.Data.DatabaseInitializer.Create();
+                    var trustStore = new Gozcu.Data.TrustStore(db);
+
+                    var reporterService = new Gozcu.Detection.Models.FalsePositiveReporterService(
+    trustStore: trustStore,
+   sender: new Gozcu.Detection.Models.HttpFalsePositiveSender(
+    new System.Net.Http.HttpClient(),
+    ""
+)
+);
+
+                    return await reporterService.ReportAsync(
+                        name: row.Name,
+                        publisher: row.Publisher,
+                        fileHash: fileHash,
+                        filePath: row.Path,
+                        userConsented: userConsented
+                    );
+                });
+
+                findingRows.Remove(row);
+
+                MessageBox.Show(this,
+                    actionResult.Message,
+                    "Yanlış Alarm",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Write("Yanlış alarm işlenemedi: " + ex);
+                MessageBox.Show(this,
+                    "Yanlış alarm işlemi sırasında bir hata oluştu: " + ex.Message,
+                    "Hata",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
             }
         }
 
