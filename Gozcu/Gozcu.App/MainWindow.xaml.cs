@@ -1,14 +1,14 @@
-﻿using Gozcu.Detection;
-using Gozcu.Detection.Definitions;
-using Gozcu.Scanner;
-using Gozcu.Scanner.FullScan;
-using Gozcu.Scanner.Models;
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Threading;
+using Gozcu.Detection;
+using Gozcu.Detection.Definitions;
+using Gozcu.Scanner;
+using Gozcu.Scanner.FullScan;
+using Gozcu.Scanner.Models;
 
 namespace Gozcu.App
 {
@@ -365,10 +365,10 @@ namespace Gozcu.App
             // Sıra: kategori (Klavye, Ses, Kamera, Ekran kaydı, Kalıcı yerleşim, Diğer), her grupta en riskli üstte.
             // ObservableCollection: Yoksay / Güvenilir / Karantina sonrası satır tablodan kalkabilsin.
             findingRows = new ObservableCollection<FindingRow>(report.Findings
-      .OrderBy(f => f.Category)
-      .ThenByDescending(f => f.Level)
-      .Select(f => new FindingRow(LevelText(f.Level), f.Name, CategoryText(f.Category),
-                                f.Path, f.Reason, f.RecommendedAction, string.Empty)));
+                .OrderBy(f => f.Category)
+                .ThenByDescending(f => f.Level)
+                .Select(f => new FindingRow(LevelText(f.Level), f.Name, CategoryText(f.Category),
+                                            f.Path, f.Reason, f.RecommendedAction, f.Publisher)));
 
             // GOZ-15: Kategorilere göre grupla. Görünüm koleksiyona bağlı: satır silinince grup da güncellenir.
             var view = new ListCollectionView(findingRows);
@@ -441,15 +441,11 @@ namespace Gozcu.App
         // ---------- GOZ-17: bulgu aksiyonları (US-013) ----------
 
         /// <summary>Özet tablosundaki bir satır. Anonim tip yerine kayıt: aksiyon düğmeleri satırı güvenle okuyabilsin.</summary>
-        public sealed record FindingRow(
-        string Level,
-        string Name,
-        string Category,
-        string Path,
-        string Reason,
-        string RecommendedAction,
-        string Publisher = ""
-    );
+        /// <remarks>Publisher: imzadaki yayıncı (GOZ-24 yanlış alarm bildirimi için), imzasızsa boş.</remarks>
+        public sealed record FindingRow(string Level, string Name, string Category, string Path, string Reason,
+                                        string RecommendedAction, string Publisher = "");
+
+        /// <summary>Karantina ekranındaki bir satır.</summary>
         public sealed record QuarantineRow(int Id, string OriginalPath, string Date, string Reason);
 
         private ObservableCollection<FindingRow> findingRows = new();
@@ -504,71 +500,77 @@ namespace Gozcu.App
                     MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
+        // ---------- GOZ-24: yanlış alarm bildirme (US-020) ----------
+
+        /// <summary>Bildirim için tek HttpClient (her tıklamada yenisi açılmasın), kısa zaman aşımıyla.</summary>
+        private static readonly System.Net.Http.HttpClient FalsePositiveHttpClient =
+            new() { Timeout = TimeSpan.FromSeconds(10) };
+
+        /// <summary>
+        /// Bu yanlış alarm: öğe her durumda yerel güvenilir listeye eklenir (dosya özetiyle, GOZ-16 ile aynı liste).
+        /// Kullanıcı ayrıca paylaşmayı onaylarsa yalnızca ad, yayıncı ve dosya özeti bildirim adresine gönderilir.
+        /// Onay penceresinde İptal de vardır: yanlışlıkla basılırsa hiçbir şey değişmez.
+        /// </summary>
         private async void YanlisAlarm_Click(object sender, RoutedEventArgs e)
         {
             if (RowOf(sender) is not { } row)
                 return;
 
-            string fileHash = string.Empty;
-            if (!string.IsNullOrWhiteSpace(row.Path) && System.IO.File.Exists(row.Path))
+            // Özet olmadan güvenilir liste işe yaramaz (eşleşme özetle yapılır): onay sormadan önce hesaplanır.
+            // Dosya yoksa ya da okunamıyorsa (ör. Microsoft Store kısayolu ms-teams.exe, GOZ-32) baştan söylenir.
+            if (!System.IO.File.Exists(row.Path))
             {
-                fileHash = await Task.Run(() => FileHash.TryComputeSha256(row.Path) ?? string.Empty);
+                MessageBox.Show(this, "Bu bulgu bir dosyaya ait değil ya da dosya artık yok.", "Yanlış Alarm",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
             }
 
-            var consentResult = MessageBox.Show(this,
-                $"\"{row.Name}\" bulgusu yanlış alarm olarak işaretlenecek ve yerel güvenilir listeye eklenecek.\n\n" +
-                "Yanlış alarm bilgisini paylaşmayı onaylıyor musunuz?\n" +
-                "Onay verirseniz yalnızca yazılım adı, yayıncı bilgisi ve dosya özeti (SHA-256) gönderilir; " +
-                "onay vermezseniz hiçbir veri gönderilmeden yalnızca yerel güvenilir listeye eklenir.",
-                "Yanlış Alarm Bildirimi ve Gizlilik Onayı",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question,
-                MessageBoxResult.No);
+            string? hash = await Task.Run(() => FileHash.TryComputeSha256(row.Path));
+            if (hash is null)
+            {
+                MessageBox.Show(this,
+                    "Bu dosya okunamadığı için güvenilir listeye eklenemiyor.\n\n" +
+                    "Microsoft Store uygulamalarının kısayolları (ör. WindowsApps altındaki ms-teams.exe) böyle davranır. " +
+                    "Bu bulguyu isterseniz Yoksay ile bu taramadan kaldırabilirsiniz.",
+                    "Yanlış Alarm", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
 
-            bool userConsented = consentResult == MessageBoxResult.Yes;
+            var answer = MessageBox.Show(this,
+                $"{row.Name} yanlış alarm olarak işaretlenecek ve yerel güvenilir listeye eklenecek; sonraki taramalarda uyarı vermeyecek.\n\n" +
+                "Bu bilgiyi Gözcü ekibiyle paylaşmak ister misiniz? Paylaşırsanız yalnızca yazılım bilgisi gönderilir: " +
+                "program adı, yayıncı ve dosya özeti (SHA-256). Dosya yolu ve kişisel bilgileriniz gönderilmez.\n\n" +
+                "Evet: listeye ekle ve paylaş\n" +
+                "Hayır: yalnızca listeye ekle, hiçbir şey gönderme\n" +
+                "İptal: hiçbir şey yapma",
+                "Yanlış Alarm Bildirimi", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+            if (answer is not (MessageBoxResult.Yes or MessageBoxResult.No))
+                return;
+
+            bool userConsented = answer == MessageBoxResult.Yes;
 
             try
             {
-                await definitionUpdateTask;
+                await definitionUpdateTask;   // veritabanı hazırlığı bitsin
 
-                var actionResult = await Task.Run(async () =>
+                var result = await Task.Run(async () =>
                 {
                     using var db = Gozcu.Data.DatabaseInitializer.Create();
-                    var trustStore = new Gozcu.Data.TrustStore(db);
-
-                    var reporterService = new Gozcu.Detection.Models.FalsePositiveReporterService(
-    trustStore: trustStore,
-   sender: new Gozcu.Detection.Models.HttpFalsePositiveSender(
-    new System.Net.Http.HttpClient(),
-    ""
-)
-);
-
-                    return await reporterService.ReportAsync(
-                        name: row.Name,
-                        publisher: row.Publisher,
-                        fileHash: fileHash,
-                        filePath: row.Path,
-                        userConsented: userConsented
-                    );
+                    var reporter = new Gozcu.Detection.Reporting.FalsePositiveReporterService(
+                        new Gozcu.Data.TrustStore(db),
+                        new Gozcu.Detection.Reporting.HttpFalsePositiveSender(
+                            FalsePositiveHttpClient, Gozcu.Detection.Reporting.FalsePositiveReporting.EndpointUrl));
+                    return await reporter.ReportAsync(row.Name, row.Publisher, hash, row.Path, userConsented);
                 });
 
                 findingRows.Remove(row);
-
-                MessageBox.Show(this,
-                    actionResult.Message,
-                    "Yanlış Alarm",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Information);
+                MessageBox.Show(this, result.Message, "Yanlış Alarm", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
                 AppLog.Write("Yanlış alarm işlenemedi: " + ex);
-                MessageBox.Show(this,
-                    "Yanlış alarm işlemi sırasında bir hata oluştu: " + ex.Message,
-                    "Hata",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Error);
+                MessageBox.Show(this, "Yanlış alarm işlenemedi: " + ex.Message, "Hata",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
