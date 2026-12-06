@@ -16,7 +16,11 @@ internal static class ScanElevation
         return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
     }
 
-    internal static bool TryRestart()
+    /// <summary>
+    /// Gözcü'yü yönetici olarak yeniden başlatır. Kullanıcının seçtiği tarama türü de aktarılır,
+    /// böylece yeni örnek "Hangi taramayı yapmak istersiniz?" sorusunu tekrar sormaz.
+    /// </summary>
+    internal static bool TryRestart(Gozcu.Detection.ScanType scanType)
     {
         // Use the apphost even when the original instance was started via dotnet.
         string appHost = Path.ChangeExtension(typeof(App).Assembly.Location, ".exe");
@@ -28,6 +32,7 @@ internal static class ScanElevation
         };
         startInfo.ArgumentList.Add(RestartArgument);
         startInfo.ArgumentList.Add(Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        startInfo.ArgumentList.Add(scanType.ToString());
 
         try
         {
@@ -45,8 +50,16 @@ internal static class ScanElevation
         }
     }
 
+    // Biçim: --elevated-scan <önceki süreç no> [Quick|Full]. Tür yoksa (eski biçim) soru yeniden sorulur.
     internal static bool IsRestart(string[] args) =>
-        args.Length == 2 && args[0] == RestartArgument && IsAdministrator();
+        args.Length is 2 or 3 && args[0] == RestartArgument && IsAdministrator();
+
+    /// <summary>Yeniden başlatmada aktarılan tarama türü; yoksa ya da tanınmıyorsa null.</summary>
+    internal static Gozcu.Detection.ScanType? RestartScanType(string[] args) =>
+        args.Length == 3 && Enum.TryParse(args[2], ignoreCase: false, out Gozcu.Detection.ScanType type)
+            && Enum.IsDefined(type)
+            ? type
+            : null;
 
     internal static bool WaitForPreviousInstance(string processId)
     {
