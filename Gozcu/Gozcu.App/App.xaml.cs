@@ -109,7 +109,7 @@ namespace Gozcu.App
                 ShowMainWindow();
 
             if (resumeScan)
-                _ = main.StartScanAsync();
+                _ = main.StartScanAsync(ScanElevation.RestartScanType(e.Args));
         }
 
         private async Task RunBackgroundScanAndExitAsync()

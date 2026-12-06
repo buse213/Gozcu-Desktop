@@ -114,7 +114,10 @@ namespace Gozcu.App
         private async void TaramayiBaslat_Click(object sender, RoutedEventArgs e)
             => await StartScanAsync();
 
-        internal async Task StartScanAsync()
+        /// <param name="preselectedType">
+        /// Yönetici olarak yeniden başlatıldıysa kullanıcının önceki seçimi; verilirse tür sorusu atlanır.
+        /// </param>
+        internal async Task StartScanAsync(ScanType? preselectedType = null)
         {
             // GOZ-20: Zamanlanmış tarama şu an çalışıyorsa ikinci tarama başlatma.
             using var scanLock = ScanLock.TryAcquire();
@@ -136,7 +139,7 @@ namespace Gozcu.App
 
             try
             {
-                ScanType? chosen = AskScanType();
+                ScanType? chosen = preselectedType ?? AskScanType();
                 if (chosen is null) return;            // kullanıcı vazgeçti
                 ScanType scanType = chosen.Value;
 
@@ -148,7 +151,7 @@ namespace Gozcu.App
                         "İzin vermezseniz Gözcü erişebildiği süreçleri taramaya devam eder. Yönetici izni istensin mi?",
                         "Derin tarama", MessageBoxButton.YesNo, MessageBoxImage.Information, MessageBoxResult.No);
 
-                    if (choice == MessageBoxResult.Yes && ScanElevation.TryRestart())
+                    if (choice == MessageBoxResult.Yes && ScanElevation.TryRestart(scanType))
                     {
                         ((App)Application.Current).ExitApplication();
                         return;
