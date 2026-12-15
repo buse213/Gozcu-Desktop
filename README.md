@@ -103,3 +103,9 @@ Proje bağımlılıkları: `App → Detection, Data, Monitor, Scanner`, `Detecti
 Her iş bir Trello kartıdır (`GOZ-xx`). Kart için `develop`'tan `feature/GOZ-xx-kisa-ad` dalı açılır, PR ile `develop`'a birleştirilir. Commit mesajları kart numarasıyla başlar: `GOZ-xx: ...`
 
 **Güvenlik:** Tanım dosyasını imzalayan özel anahtar (`*.pem`) ve kod imzalama sertifikası (`*.pfx`) asla depoya eklenmez. `.gitignore` bu dosyaları dışarıda tutar.
+
+## Lisans
+
+[MIT](LICENSE) © 2026 NDM Software
+
+Kullanılan üçüncü taraf paketler kendi lisanslarıyla gelir (MIT ve Apache-2.0). Liste: [Teknoloji belgesi](docs/teknoloji.md#nuget-paketleri)
