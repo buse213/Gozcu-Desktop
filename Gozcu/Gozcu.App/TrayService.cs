@@ -22,12 +22,27 @@ namespace Gozcu.App
 
             notifyIcon = new Forms.NotifyIcon
             {
-                Icon = Drawing.SystemIcons.Shield,
+                Icon = LoadAppIcon(),
                 Text = "Gözcü",
                 ContextMenuStrip = menu,
                 Visible = false
             };
             notifyIcon.DoubleClick += (_, _) => OpenRequested?.Invoke();
+        }
+
+        /// <summary>Tepside uygulamanın kendi simgesi görünsün; okunamazsa Windows'un kalkan simgesi.</summary>
+        private static Drawing.Icon LoadAppIcon()
+        {
+            try
+            {
+                return Environment.ProcessPath is { } exe
+                    ? Drawing.Icon.ExtractAssociatedIcon(exe) ?? Drawing.SystemIcons.Shield
+                    : Drawing.SystemIcons.Shield;
+            }
+            catch (Exception)
+            {
+                return Drawing.SystemIcons.Shield;
+            }
         }
 
         public void Show() => notifyIcon.Visible = true;
