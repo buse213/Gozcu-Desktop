@@ -40,7 +40,7 @@ Ek gözlem (GOZ-29): İlk taramada imzalı Realtek ses servisi `RtkAudUService` 
 
 ## 3. Kurulum testi (GOZ-25)
 
-Geliştirici bilgisayarında (Windows 11 Home) yapıldı. VirtualBox'taki Windows 11 sanal makinesi, bilgisayardaki Hyper-V nedeniyle açılmadı.
+Önce geliştirici bilgisayarında (Windows 11 Home) yapıldı. 31.12.2026'da ayrıca .NET kurulu olmayan başka bir bilgisayarda kurulum, hızlı tarama, PDF ve kaldırma denendi.
 
 | Kontrol | Sonuç |
 |---|---|
@@ -50,7 +50,7 @@ Geliştirici bilgisayarında (Windows 11 Home) yapıldı. VirtualBox'taki Window
 | `Gozcu.App.exe` ve kurulum dosyası imzalı (`CN=Gozcu Test (NDM Staj)`) | ✅ |
 | Kaldırma: kısayollar, kurulum klasörü, açılış kaydı silindi | ✅ |
 | Kaldırma: `%LocalAppData%\Gozcu` (geçmiş, karantina) korundu | ✅ (bilinçli) |
-| .NET kurulu olmayan temiz bilgisayarda kurulum | ⏳ Yapılmadı |
+| .NET kurulu olmayan temiz bilgisayarda kurulum, hızlı tarama, PDF ve kaldırma | ✅ (31.12.2026). Yayıncı uyarısı test sertifikası nedeniyle beklendiği gibi çıktı |
 
 ## 4. Elle yapılan diğer testler
 
