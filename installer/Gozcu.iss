@@ -16,6 +16,7 @@ AppPublisher={#AppPublisher}
 DefaultDirName={autopf}\Gozcu
 DefaultGroupName={#AppName}
 UninstallDisplayIcon={app}\{#AppExe}
+SetupIconFile=..\Gozcu\Gozcu.App\Assets\gozcu.ico
 OutputDir=output
 OutputBaseFilename=Gozcu-Kurulum-{#AppVersion}
 Compression=lzma2
