@@ -539,18 +539,36 @@ namespace Gozcu.App
                 return;
             }
 
-            var answer = MessageBox.Show(this,
-                $"{row.Name} yanlış alarm olarak işaretlenecek ve yerel güvenilir listeye eklenecek; sonraki taramalarda uyarı vermeyecek.\n\n" +
-                "Bu bilgiyi Gözcü ekibiyle paylaşmak ister misiniz? Paylaşırsanız yalnızca yazılım bilgisi gönderilir: " +
-                "program adı, yayıncı ve dosya özeti (SHA-256). Dosya yolu ve kişisel bilgileriniz gönderilmez.\n\n" +
-                "Evet: listeye ekle ve paylaş\n" +
-                "Hayır: yalnızca listeye ekle, hiçbir şey gönderme\n" +
-                "İptal: hiçbir şey yapma",
-                "Yanlış Alarm Bildirimi", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
-            if (answer is not (MessageBoxResult.Yes or MessageBoxResult.No))
-                return;
+            // Bildirim adresi tanımlı değilse paylaşma özelliği kapalıdır (ilk sürüm kararı): paylaşma hiç sorulmaz.
+            bool sharingAvailable = !string.IsNullOrWhiteSpace(Gozcu.Detection.Reporting.FalsePositiveReporting.EndpointUrl);
+            bool userConsented;
 
-            bool userConsented = answer == MessageBoxResult.Yes;
+            if (sharingAvailable)
+            {
+                var answer = MessageBox.Show(this,
+                    $"{row.Name} yanlış alarm olarak işaretlenecek ve yerel güvenilir listeye eklenecek; sonraki taramalarda uyarı vermeyecek.\n\n" +
+                    "Bu bilgiyi Gözcü ekibiyle paylaşmak ister misiniz? Paylaşırsanız yalnızca yazılım bilgisi gönderilir: " +
+                    "program adı, yayıncı ve dosya özeti (SHA-256). Dosya yolu ve kişisel bilgileriniz gönderilmez.\n\n" +
+                    "Evet: listeye ekle ve paylaş\n" +
+                    "Hayır: yalnızca listeye ekle, hiçbir şey gönderme\n" +
+                    "İptal: hiçbir şey yapma",
+                    "Yanlış Alarm Bildirimi", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Cancel);
+                if (answer is not (MessageBoxResult.Yes or MessageBoxResult.No))
+                    return;
+
+                userConsented = answer == MessageBoxResult.Yes;
+            }
+            else
+            {
+                var answer = MessageBox.Show(this,
+                    $"{row.Name} yanlış alarm olarak işaretlenecek ve güvenilir listeye eklenecek; sonraki taramalarda uyarı vermeyecek.\n\n" +
+                    "Bu işlem yalnızca bu bilgisayarda yapılır, hiçbir bilgi gönderilmez.\n\nDevam edilsin mi?",
+                    "Yanlış Alarm", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No);
+                if (answer != MessageBoxResult.Yes)
+                    return;
+
+                userConsented = false;   // paylaşma kapalı: servis hiçbir şey göndermez
+            }
 
             try
             {
