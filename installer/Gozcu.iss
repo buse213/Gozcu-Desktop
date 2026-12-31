@@ -3,7 +3,7 @@
 
 #define AppName      "Gözcü"
 #define AppVersion   "1.0.0"
-#define AppPublisher "NDM Software (Staj Projesi)"
+#define AppPublisher "NDM Software"
 #define AppExe       "Gozcu.App.exe"
 #define PublishDir   "publish"
 
@@ -26,6 +26,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; Program Files'a kurulur (yönetici izni). Kullanıcı klasörüne (AppData) kurmuyoruz:
 ; Gözcü'nün kendi kuralı AppData'dan çalışan programa puan veriyor.
 PrivilegesRequired=admin
+; Açılış kaydı (HKCU) bilerek kullanılıyor (GOZ-10). Kurulumu onaylayan kullanıcı kendi hesabında çalıştığı için kayıt doğru yere yazılır.
+UsedUserAreasWarning=no
 ; Gözcü açıksa kurulum/kaldırma kapatmayı ister (App.xaml.cs'teki tek örnek kilidi).
 AppMutex=Local\Gozcu.App.SingleInstance
 CloseApplications=yes
