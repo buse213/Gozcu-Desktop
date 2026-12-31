@@ -44,7 +44,7 @@ Discord ve Teams gibi tanıdık programların "Orta" çıkması mümkündür, ç
 |---|---|
 | **Yoksay** | Bulguyu sadece bu taramanın listesinden kaldırır. Kalıcı bir şey değişmez. |
 | **Güvenilir** | Programı güvenilir listeye ekler, sonraki taramalarda uyarmaz. Program dosyası değişirse (ör. yerine başka bir program konursa) bu işaret geçersiz olur. |
-| **Bu yanlış alarm** | Güvenilir listeye ekler ve bu bilgiyi paylaşmak isteyip istemediğinizi sorar. **Evet:** yalnızca program adı, yayıncı ve dosya özeti gönderilir, dosya yolu ve kişisel bilgileriniz gönderilmez. **Hayır:** hiçbir şey gönderilmez. **İptal:** hiçbir şey yapılmaz. |
+| **Bu yanlış alarm** | Onayınızı alıp programı güvenilir listeye ekler. İlk sürümde bilgi paylaşma özelliği kapalıdır: hiçbir bilgi gönderilmez. |
 | **Karantina** | Dosyayı silmeden korumalı bir klasöre taşır, böylece program çalışamaz. Önce olası etkisi anlatılır ve onayınız alınır. |
 
 Microsoft Store uygulamalarının kısayolları (ör. yeni Teams) okunamadığı için güvenilir listeye eklenemez. Bunlar için **Yoksay** kullanabilirsiniz.
@@ -74,7 +74,7 @@ Tepsideki Gözcü simgesine sağ tıklayarak pencereyi açabilir ya da programda
 ## 8. Sık sorulanlar
 
 **Gözcü bilgilerimi bir yere gönderiyor mu?**
-Hayır. Tek istisna, "Bu yanlış alarm" penceresinde **Evet** derseniz gönderilen program adı, yayıncı ve dosya özetidir.
+Hayır. Gözcü hiçbir bilgiyi bilgisayarınızın dışına göndermez.
 
 **Tanıdığım bir program neden şüpheli çıktı?**
 Gözcü belirtilere bakar: imzasız olmak, kullanıcı klasöründen çalışmak, açılışta başlamak gibi. Meşru programlar da bazen bu belirtileri taşır. Tanıyorsanız **Güvenilir** deyin.
